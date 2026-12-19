@@ -1,26 +1,6 @@
-// Voxel sculpting for creatures.
-//
-// The bosses were assemblies of large axis-aligned boxes, which read as toy
-// robots: a crate torso, crate legs, a tail of stepped crates. Real monster
-// silhouettes are made of masses that blend into one another — a pear-shaped
-// torso, a neck that grows out of the shoulders, a tail that tapers to a
-// point. This builds those shapes from signed-distance primitives and then
-// rasterises them back onto a voxel lattice at roughly the city's grain, so
-// the bosses keep the voxel look but stop being boxes.
-//
-//   * Masses (`add`) are smooth-unioned, which is what turns lumps into
-//     anatomy: a thigh flows into a hip instead of being bolted onto it.
-//   * Accents (`hard`) — teeth, claws, plates, horns — union with a hard
-//     edge so they stay crisp.
-//   * Cuts (`cut`) carve eye sockets and the like.
-//
-// Only the sign of the field decides a voxel, so primitives only need to be
-// distances near the surface; non-uniform squashing of a primitive is fine.
-// Meshing matches the chunk mesher: exposed faces only, per-vertex ambient
-// occlusion from the 8-cell ring each face looks into, quads split along the
-// diagonal that keeps the dark corner on it. Colour is painted per voxel from
-// the primitive that owns it and the surface normal (for countershading),
-// with deterministic noise so a boss looks the same on every spawn.
+// Signed-distance anatomy for creatures. Smooth unions blend muscle masses,
+// hard unions preserve horns and plates, and cuts hollow sockets and bores.
+// The placement grid is shared with the boss animation and effect anchors.
 
 import * as THREE from 'three';
 
@@ -114,28 +94,6 @@ export function squash(p: Prim, about: V3, s: V3): Prim {
     min: [Math.min(ext(0, p.min[0]), ext(0, p.max[0])), Math.min(ext(1, p.min[1]), ext(1, p.max[1])), Math.min(ext(2, p.min[2]), ext(2, p.max[2]))],
     max: [Math.max(ext(0, p.min[0]), ext(0, p.max[0])), Math.max(ext(1, p.min[1]), ext(1, p.max[1])), Math.max(ext(2, p.min[2]), ext(2, p.max[2]))],
     d: (x, y, z) => p.d(about[0] + (x - about[0]) * s[0], about[1] + (y - about[1]) * s[1], about[2] + (z - about[2]) * s[2]),
-  };
-}
-
-/**
- * A blade: the side profile of a round cone from `base` to `tip`, extruded to
- * a constant thickness across x. Plates, fins and sails. A squashed cone
- * thins toward its tip along with its profile and, once thinner than a
- * voxel, falls between lattice columns and disappears.
- */
-export function blade(base: V3, tip: V3, rBase: number, rTip: number, thick: number, paint: number): Prim {
-  const profile = cone(base, tip, rBase, rTip, paint);
-  const h = thick / 2;
-  const dy = tip[1] - base[1];
-  const axisX = (y: number) => base[0] + (tip[0] - base[0]) * Math.max(0, Math.min(1, dy ? (y - base[1]) / dy : 0));
-  return {
-    paint,
-    min: [Math.min(base[0], tip[0]) - h, profile.min[1], profile.min[2]],
-    max: [Math.max(base[0], tip[0]) + h, profile.max[1], profile.max[2]],
-    d(x, y, z) {
-      const ax = axisX(y);
-      return Math.max(profile.d(ax, y, z), Math.abs(x - ax) - h);
-    },
   };
 }
 
@@ -332,137 +290,115 @@ export function inShell(spec: SculptSpec, p: Prim, depth: number, inside: boolea
   return {
     paint, min: p.min, max: p.max,
     d(x, y, z) {
+      const distance = p.d(x, y, z);
+      // Outside the interpolation band the sign is already known. Avoid
+      // re-evaluating the entire rocky host for every nearby crack.
+      if (distance > spec.cell) return distance;
       const s = evalField(f, x, y, z);
-      const d = Math.max(p.d(x, y, z), -s - depth);
+      const d = Math.max(distance, -s - depth);
       return inside ? Math.max(d, s) : d;
     },
   };
 }
 
-// face table shared with the chunk mesher's conventions
-const FACES: { d: V3; v: V3[] }[] = [
-  { d: [1, 0, 0], v: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
-  { d: [-1, 0, 0], v: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
-  { d: [0, 1, 0], v: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
-  { d: [0, -1, 0], v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
-  { d: [0, 0, 1], v: [[1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]] },
-  { d: [0, 0, -1], v: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
-];
-/**
- * Softer than the city's [0.56, 0.73, 0.87, 1]: a curved flank is a staircase
- * of voxel steps, and at full strength every step drew its own dark crease,
- * which read as triangles all over the hide rather than as form.
- */
-const AO_CURVE = [0.68, 0.8, 0.9, 1.0];
-/**
- * For each face and corner: offsets (from the cell the face looks into) of
- * the two edge neighbours and the diagonal in that layer.
- */
-const CORNER_OFFSETS: V3[][][] = FACES.map((f) => {
-  const [ta, tb] = [0, 1, 2].filter((a) => f.d[a] === 0);
-  return f.v.map((v) => {
-    const A: V3 = [0, 0, 0], Bv: V3 = [0, 0, 0];
-    A[ta] = v[ta] === 1 ? 1 : -1;
-    Bv[tb] = v[tb] === 1 ? 1 : -1;
-    return [A, Bv, [A[0] + Bv[0], A[1] + Bv[1], A[2] + Bv[2]]];
-  });
-});
+// Surface nets. Every lattice edge with a sign change owns a quad, shared
+// by the four cells touching it. Place each cell vertex at the centroid of
+// its intersections, keeping thin spikes and moving parts in model space.
+const edges: [number, number, number][] = [];
+for (let a = 0; a < 8; a++) for (let axis = 0; axis < 3; axis++) {
+  const bit = 1 << axis;
+  if (!(a & bit)) edges.push([a, a | bit, axis]);
+}
 
-/** Rasterise a sculpt into a mesh-ready geometry (model units, local space). */
 export function sculpt(spec: SculptSpec): THREE.BufferGeometry {
-  const cell = spec.cell;
   const all = [...spec.add, ...(spec.hard ?? [])];
   const lo: V3 = [Infinity, Infinity, Infinity], hi: V3 = [-Infinity, -Infinity, -Infinity];
-  for (const p of all) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.min[i]); hi[i] = Math.max(hi[i], p.max[i]); }
-  const pad = spec.blend + cell * 2;
-  // snap the grid to a global lattice so parts share one voxel grain
-  const ox = Math.floor((lo[0] - pad) / cell) * cell;
-  const oy = Math.floor((lo[1] - pad) / cell) * cell;
-  const oz = Math.floor((lo[2] - pad) / cell) * cell;
-  const nx = Math.ceil((hi[0] + pad - ox) / cell) + 1;
-  const ny = Math.ceil((hi[1] + pad - oy) / cell) + 1;
-  const nz = Math.ceil((hi[2] + pad - oz) / cell) + 1;
-  const idx = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
-  const solid = new Uint8Array(nx * ny * nz);
-  const owner = new Uint8Array(nx * ny * nz);
-
-  // Each voxel only tests the primitives whose bounds reach its row. The
-  // rows are kept for the paint pass below: a primitive outside a row's
-  // margin cannot change the field near that row's surface either.
+  for (const p of all) for (let i = 0; i < 3; i++) {
+    lo[i] = Math.min(lo[i], p.min[i]);
+    hi[i] = Math.max(hi[i], p.max[i]);
+  }
+  // Keep the original placement grid for sockets, sample twice as finely
+  // for the mesh. The extra border guarantees all four neighbours exist.
+  const step = spec.cell / 2;
+  const pad = spec.blend + 2 * step;
+  const [ox, oy, oz] = lo.map(v => Math.floor((v - pad) / step) * step);
+  const origin = [ox, oy, oz];
+  const [nx, ny, nz] = hi.map((v,a) => Math.ceil((v + pad - origin[a]) / step) + 1);
+  const slice = nx * ny, count = slice * nz;
   const field = fieldOf(spec);
-  const rows: (Field | null)[] = new Array(nz * ny).fill(null);
+  const values = new Float32Array(count).fill(step * 2);
+  const owners = new Uint8Array(count);
   for (let k = 0; k < nz; k++) {
-    const z = oz + (k + 0.5) * cell;
-    const zs = slab(field, z, z);
-    if (!zs.add.length && !zs.hard.length) continue;
+    const z = oz + k * step, zs = slab(field, z, z);
     for (let j = 0; j < ny; j++) {
-      const y = oy + (j + 0.5) * cell;
-      const f = row(zs, y);
+      const y = oy + j * step, f = row(zs, y);
       if (!f.add.length && !f.hard.length) continue;
-      rows[k * ny + j] = f;
-      for (let i = 0; i < nx; i++) {
-        const x = ox + (i + 0.5) * cell;
-        if (evalField(f, x, y, z) <= 0) { const n = idx(i, j, k); solid[n] = 1; owner[n] = fieldSlot; }
+      for (let i = 0, n = k * slice + j * nx; i < nx; i++, n++) {
+        values[n] = Math.min(step * 2, evalField(f, ox + i * step, y, z));
+        owners[n] = fieldSlot;
       }
     }
   }
-  const at = (i: number, j: number, k: number) =>
-    i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? 0 : solid[idx(i, j, k)];
 
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], ind: number[] = [];
-  const c = new THREE.Color();
-  const e = cell * 0.5;
-  const seed = spec.seed ?? 1;
-  const ao = [1, 1, 1, 1];
+  const stride = [1, nx, slice];
+  const offset = [0, 1, nx, nx+1, slice, slice+1, slice+nx, slice+nx+1];
+  const vertex = new Uint32Array(count);
+  const slots: number[] = [], positions: number[] = [], indices: number[] = [];
+  for (let k = 0; k < nz-1; k++) for (let j = 0; j < ny-1; j++) {
+    for (let i = 0, n = k*slice + j*nx; i < nx-1; i++, n++) {
+      let mask = 0;
+      for (let a = 0; a < 8; a++) if (values[n+offset[a]] <= 0) mask |= 1 << a;
+      if (mask === 0 || mask === 255) continue;
+      let x = 0, y = 0, z = 0, samples = 0, closest = -Infinity, slot = 0;
+      for (const [a,b,axis] of edges) {
+        const u = n+offset[a], v = n+offset[b];
+        const da = values[u], db = values[v];
+        if ((da <= 0) === (db <= 0)) continue;
+        const t = da / (da - db);
+        x += axis === 0 ? t : a & 1;
+        y += axis === 1 ? t : (a >> 1) & 1;
+        z += axis === 2 ? t : a >> 2;
+        samples++;
+        const inside = da <= 0 ? u : v;
+        if (values[inside] > closest) { closest = values[inside]; slot = owners[inside]; }
+      }
+      const id = vertex[n] = slots.length;
+      slots.push(slot);
+      positions.push(ox+(i+x/samples)*step, oy+(j+y/samples)*step, oz+(k+z/samples)*step);
 
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    if (!solid[idx(i, j, k)]) continue;
-    let painted = false;
-    let r = 0, g = 0, b = 0;
-    for (let fi = 0; fi < 6; fi++) {
-      const f = FACES[fi];
-      if (at(i + f.d[0], j + f.d[1], k + f.d[2])) continue;
-      if (!painted) {
-        painted = true;
-        const px = ox + (i + 0.5) * cell, py = oy + (j + 0.5) * cell, pz = oz + (k + 0.5) * cell;
-        // outward normal of the whole field, for countershading
-        const rf = rows[k * ny + j] ?? field;
-        const gx = evalField(rf, px + e, py, pz) - evalField(rf, px - e, py, pz);
-        const gy = evalField(rf, px, py + e, pz) - evalField(rf, px, py - e, pz);
-        const gz = evalField(rf, px, py, pz + e) - evalField(rf, px, py, pz - e);
-        const gl = Math.hypot(gx, gy, gz) || 1;
-        c.setHex(spec.paint(owner[idx(i, j, k)], [px, py, pz], [gx / gl, gy / gl, gz / gl]));
-        // the same faint per-voxel variation the city blocks carry
-        const jit = 0.93 + 0.07 * hash(i, j, k, seed);
-        r = c.r * jit; g = c.g * jit; b = c.b * jit;
+      // Edges starting at this cell's minimum corner only. The other three
+      // vertices have already been written in scan order.
+      for (let axis = 0; axis < 3; axis++) {
+        if ((values[n] <= 0) === (values[n+stride[axis]] <= 0)) continue;
+        const u = stride[(axis+1)%3], v = stride[(axis+2)%3];
+        const a = vertex[n-u], b = vertex[n-u-v], c = vertex[n-v];
+        if (values[n] <= 0) indices.push(id,a,b, id,b,c);
+        else indices.push(id,c,b, id,b,a);
       }
-      // AO from the cells around the face, in the layer it looks into
-      const bi = i + f.d[0], bj = j + f.d[1], bk = k + f.d[2];
-      for (let q = 0; q < 4; q++) {
-        const [A, Bv, D] = CORNER_OFFSETS[fi][q];
-        const e1 = at(bi + A[0], bj + A[1], bk + A[2]);
-        const e2 = at(bi + Bv[0], bj + Bv[1], bk + Bv[2]);
-        // two solid edges seal the corner regardless of the diagonal
-        const cr = e1 && e2 ? 1 : at(bi + D[0], bj + D[1], bk + D[2]);
-        ao[q] = AO_CURVE[3 - (e1 + e2 + cr)];
-      }
-      const base = pos.length / 3;
-      for (let q = 0; q < 4; q++) {
-        const v = f.v[q];
-        pos.push(ox + (i + v[0]) * cell, oy + (j + v[1]) * cell, oz + (k + v[2]) * cell);
-        nor.push(f.d[0], f.d[1], f.d[2]);
-        col.push(r * ao[q], g * ao[q], b * ao[q]);
-      }
-      if (ao[0] + ao[2] > ao[1] + ao[3]) ind.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
-      else ind.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(ind);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const normal = geo.getAttribute('normal');
+  const colors = new Float32Array(positions.length);
+  const color = new THREE.Color();
+  for (let i = 0; i < slots.length; ++i) {
+    const x = positions[i*3], y = positions[i*3+1], z = positions[i*3+2];
+    const n: V3 = [normal.getX(i),normal.getY(i),normal.getZ(i)];
+    color.setHex(spec.paint(slots[i], [x,y,z], n));
+    // Sample above the surface to darken folds and the roots of spines.
+    const ix = Math.round((x-ox)/step + n[0]*1.6);
+    const iy = Math.round((y-oy)/step + n[1]*1.6);
+    const iz = Math.round((z-oz)/step + n[2]*1.6);
+    const d = values[ix + iy*nx + iz*slice] ?? step*2;
+    const occlusion = THREE.MathUtils.clamp(d / step, 0, 1.5);
+    color.multiplyScalar((0.55 + 0.3*occlusion) * (0.94 + 0.06*hash(x,y,z,spec.seed ?? 1)));
+    color.toArray(colors, i*3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors,3));
   geo.computeBoundingSphere();
   geo.computeBoundingBox();
   return geo;
@@ -478,12 +414,33 @@ const cache = new Map<string, THREE.BufferGeometry>();
  */
 export function sculpted(key: string, spec: () => SculptSpec): THREE.BufferGeometry {
   let g = cache.get(key);
-  if (!g) { g = sculpt(spec()); cache.set(key, g); }
+  if (!g) { g = sculpt(spec()); g.name = key; cache.set(key, g); }
   return g;
 }
 
+export interface SculptBuffers {
+  key: string;
+  position: Float32Array;
+  normal: Float32Array;
+  color: Float32Array;
+  index: Uint16Array | Uint32Array;
+}
+
+/** A chapter jump may have already built this part on the main thread. */
+export function cacheSculpt(part: SculptBuffers) {
+  if (cache.has(part.key)) return;
+  const g = new THREE.BufferGeometry();
+  g.name = part.key;
+  for (const key of ['position', 'normal', 'color'] as const)
+    g.setAttribute(key, new THREE.BufferAttribute(part[key], 3));
+  g.setIndex(new THREE.BufferAttribute(part.index, 1));
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  cache.set(part.key, g);
+}
+
 /** A lit, vertex-coloured material for a sculpted part. One per instance. */
-export function hideMaterial(roughness = 0.78, metalness = 0.04): THREE.MeshStandardMaterial {
+export function hideMaterial(roughness = 0.56, metalness = 0.04): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
   // marks sculpted hide, which takes boss state tints at reduced strength
   m.userData.hide = true;

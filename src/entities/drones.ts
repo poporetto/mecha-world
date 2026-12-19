@@ -3,6 +3,7 @@
 // and drop repair cells when killed so HP becomes a resource you can manage.
 
 import * as THREE from 'three';
+import { batchArmor, shell, loft } from '../render/armor';
 import { World } from '../core/world';
 
 export interface DroneCtx {
@@ -33,7 +34,7 @@ const _w = new THREE.Vector3();
 
 function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   return new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: emissive ? 1 : 0 })
   );
 }
@@ -55,10 +56,11 @@ export class DroneManager {
     const TRIM = 0xef6a6a;
 
     const body = box(2.6, 1.2, 2.6, HULL);
+    body.geometry = loft([[-0.62,1.99,2.26],[-0.09,2.94,2.82],[0.56,2.271,2.09]],0.31);
     const eye = box(1.1, 0.45, 0.3, 0xff4d4d, 0xff2222);
-    eye.position.set(0, 0.1, 1.4);
+    eye.position.set(0, 0.1, 1.746);
     const eyeL = box(0.34, 0.28, 0.18, 0xff2727, 0xff0000);
-    eyeL.position.set(-0.78, 0.02, 1.38);
+    eyeL.position.set(-0.78, 0.02, 1.733);
     const eyeR = eyeL.clone(); eyeR.position.x = 0.78;
     const skirt = box(2.2, 0.5, 2.2, TRIM);
     skirt.position.y = -0.75;
@@ -91,7 +93,7 @@ export class DroneManager {
     }
     // four stubby arms with a spinning rotor disc on top
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-      const arm = box(1.5, 0.3, 0.5, HULL);
+      const arm = box(0.39, 0.3, 2.25, HULL);
       arm.position.set(dx * 1.5, 0.35, dz * 1.5);
       arm.rotation.y = Math.atan2(dx, dz);
       g.add(arm);
@@ -114,8 +116,22 @@ export class DroneManager {
       g.add(mandible, fin);
     }
     const rotor = box(5.6, 0.12, 0.5, 0xb9c0cc);
-    rotor.position.y = 0.95;
+    rotor.position.y = 1.405;
+    const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.254,0.411,0.557,16),face.material);
+    spindle.position.y = 1.199;
+    g.add(spindle);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(2.89,0.081,6,36),face.material);
+    guard.rotation.x = Math.PI/2;
+    guard.position.y = 1.406;
+    g.add(guard);
+    for (const side of [-1,1]) {
+      const strut = box(1.96,0.125,0.155,HULL);
+      strut.position.set(side*2.036,0.968,0);
+      strut.rotation.z = side*0.475;
+      g.add(strut);
+    }
     g.add(body, eye, eyeL, eyeR, skirt, crown, face, gullet, abdomen, abdomenGlow, rotor);
+    batchArmor(g,[body,rotor]);
     g.scale.setScalar(1.6);
 
     return {

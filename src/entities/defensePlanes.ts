@@ -4,6 +4,7 @@
 // time to replace.
 
 import * as THREE from 'three';
+import { batchArmor, shell, metalSky, loft } from '../render/armor';
 import type { Monster } from './monsters';
 
 const WING_SIZE = 3;
@@ -33,10 +34,10 @@ export interface DefenseWingEvents {
 
 function part(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshStandardMaterial({
       color, emissive, emissiveIntensity: emissive ? 2.1 : 0,
-      metalness: 0.38, roughness: 0.36, flatShading: true,
+      metalness: 0.38, roughness: 0.36, envMap: metalSky(), envMapIntensity: 0.65,
     })
   );
   mesh.castShadow = true;
@@ -47,23 +48,23 @@ function buildFighter(): THREE.Group {
   const g = new THREE.Group();
   const HULL = 0xbac3cf, DARK = 0x252b34, BLUE = 0x3588b8, RED = 0xd94148;
 
-  // Long stepped fuselage and pointed radome, nose +Z.
-  const body = part(2.2, 1.55, 8.2, HULL);
-  const spine = part(1.35, 0.65, 7.4, 0xdbe1e8); spine.position.y = 0.92;
-  const nose1 = part(1.75, 1.25, 2.3, HULL); nose1.position.set(0, -0.05, 5.1);
-  const nose2 = part(1.15, 0.82, 1.7, HULL); nose2.position.set(0, -0.18, 7.0);
-  const noseTip = part(0.48, 0.42, 1.0, DARK); noseTip.position.set(0, -0.23, 8.3);
+  const body = part(2.2,1.55,8.2,HULL);
+  body.geometry = loft([
+    [-6.34,2.24,1.13],[-2.1,3.23,1.544],[1.9,2.21,1.627],[4.62,1.65,1.18,0,0.043],
+    [7.03,0.88,0.751,0,0.17],[8.7,0.074,0.084,0,0.23],
+  ],0.26).rotateX(Math.PI/2);
+  const spine = part(1.35, 0.65, 7.4, 0xdbe1e8);
+  spine.position.y = 0.73;
   const canopy = part(1.25, 0.72, 2.2, BLUE, 0x0b2d48); canopy.position.set(0, 1.18, 2.1); canopy.rotation.x = -0.12;
-  const tail = part(1.55, 1.15, 2.4, HULL); tail.position.set(0, 0.35, -5.0);
-  g.add(body, spine, nose1, nose2, noseTip, canopy, tail);
-
-  for (const side of [-1, 1]) {
-    // Swept delta wing in three narrowing courses.
-    for (let i = 0; i < 3; i++) {
-      const wing = part(2.7, 0.36, 5.1 - i * 1.1, i === 2 ? RED : HULL);
-      wing.position.set(side * (2.3 + i * 2.35), -0.15 + i * 0.05, -0.7 - i * 1.2);
-      g.add(wing);
-    }
+  canopy.geometry = shell(1.34,0.805,3.627,0.775,1.669,-0.278);
+  g.add(body,spine,canopy);
+  for (const side of [-1,1]) {
+    const wing = part(1,1,1,HULL);
+    wing.geometry = loft([[0.78,0.518,7.924,0,-0.831],[7.61,0.14,1.734,0,-3.47]],0.19).rotateZ(-side*Math.PI/2);
+    wing.position.y = -0.18;
+    const tip = part(0.42,0.157,1.736,RED);
+    tip.position.set(side*7.635,-0.18,-3.47);
+    g.add(wing,tip);
     const tailplane = part(2.4, 0.3, 2.7, HULL);
     tailplane.position.set(side * 2.1, 0.5, -5.25);
     g.add(tailplane);
@@ -81,11 +82,16 @@ function buildFighter(): THREE.Group {
     const flame = part(0.36, 0.36, 1.6, 0x72d9ff, 0x168cff); flame.position.set(x, -0.25, -7.35);
     g.add(exhaust, flame);
   }
-  for (let i = 0; i < 3; i++) {
-    const fin = part(0.38, 1.5, 2.8 - i * 0.55, i === 2 ? RED : HULL);
-    fin.position.set(0, 1.45 + i * 1.2, -4.55 - i * 0.35);
-    g.add(fin);
+  for (const side of [-1,1]) {
+    const fin = part(0.3,3.45,3.35,HULL);
+    fin.geometry = shell(0.31,3.45,3.52,0.107,1.336,-1.604);
+    fin.position.set(side*1.141,1.737,-4.182);
+    fin.rotation.z = -side*0.257;
+    const cap = part(0.151,0.245,1.405,RED);
+    cap.position.set(side*1.579,3.39,-5.77);
+    g.add(fin,cap);
   }
+  batchArmor(g);
   g.scale.setScalar(0.72);
   return g;
 }

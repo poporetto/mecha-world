@@ -1,10 +1,10 @@
-// Sculpted voxel anatomy for the bosses. Each function returns a cached
+// Sculpted anatomy for the bosses. Each function returns a cached
 // geometry in the same model space the old box-built parts used, so the
 // pivots, hitboxes and weak points in monsters.ts keep working unchanged.
 
 import * as THREE from 'three';
 import {
-  blade, chain, cone, ellipsoid, fin, inShell, mirrorX, rough, roundBox, noise3, onLattice, Prim, SculptSpec, sculpted, sphere, squash, surfaceHit, surfaceY, V3,
+  chain, cone, ellipsoid, fin, inShell, mirrorX, rough, roundBox, noise3, onLattice, Prim, SculptSpec, sculpted, sphere, squash, surfaceHit, surfaceY, V3,
 } from '../render/voxelSculpt';
 
 /** Roughly the city's voxel grain once MONSTER_SCALE (2.2) is applied. */
@@ -55,12 +55,9 @@ export const GORGOSAUR_MOUTH: V3 = [0, 11.55, 7.35];
 let gorgosaurEyeMemo: V3 | null = null;
 export function gorgosaurEye(): V3 {
   if (!gorgosaurEyeMemo) {
-    // march voxel centres in from the side, so the eye sits on the face of
-    // the voxel the mesh actually has there, not on the smooth field
-    const c = (v: number) => (Math.floor(v / CELL) + 0.5) * CELL;
-    const y = c(12.45), z = c(5.0);
-    const hit = surfaceHit(gorgosaurBodySpec(), [c(5), y, z], [-1, 0, 0], 5, CELL);
-    gorgosaurEyeMemo = [(hit ? hit[0] + CELL / 2 : 1.3) - 0.04, y, z];
+    const y = 12.46, z = 5.05;
+    const hit = surfaceHit(gorgosaurBodySpec(), [5, y, z], [-1, 0, 0], 5);
+    gorgosaurEyeMemo = [(hit?.[0] ?? 1.3) - 0.04, y, z];
   }
   return gorgosaurEyeMemo;
 }
@@ -123,15 +120,30 @@ function gorgosaurBodySpec(): SculptSpec {
       ]),
     ];
     const hard: Prim[] = [];
+    // Armoured brow, swept cheek horns, and interlocking shoulder scutes.
+    hard.push(...mirrorX([
+      cone([1.12,12.84,5.52],[1.56,13.18,4.02],0.194,0.31,GS.BROW),
+      cone([1.41,13.12,4.08],[1.74,13.68,3.03],0.32,0.077,GS.BROW),
+      cone([1.21,12.01,4.32],[1.94,11.84,3.56],0.384,0.092,GS.BROW),
+      ellipsoid([0.48,12.33,6.973],[0.245,0.216,0.47],GS.BROW),
+    ]));
+    for (let j = 0; j < 3; ++j) {
+      const z = 1.64-j*0.625;
+      hard.push(...mirrorX([
+        cone([2.03,10.04,z],[3.02,10.89,z-0.84],0.47,0.08,GS.BROW),
+        ellipsoid([2.514,9.79,z],[0.41,0.52,0.388],GS.BROW),
+      ]));
+    }
     // hand claws and the upper tooth row
     for (let c = 0; c < 3; c++) {
-      hard.push(...mirrorX([cone([2.08 + c * 0.22, 7.2, 3.72], [2.0 + c * 0.25, 6.8, 4.05], 0.13, 0.04, GS.CLAW)]));
+      hard.push(...mirrorX([cone([2.08 + c * 0.22, 7.2, 3.72], [1.89 + c * 0.388, 6.56, 4.23], 0.172, 0.074, GS.CLAW)]));
     }
     for (let t = 0; t < 6; t++) {
-      const z = 5.55 + t * 0.32, x = 0.52 - t * 0.035;
-      hard.push(...mirrorX([cone([x, 11.6, z], [x, 11.18, z + 0.05], 0.12, 0.04, GS.TOOTH)]));
+      const z = 5.43 + t * 0.381, x = 0.681 - t * 0.051;
+      hard.push(...mirrorX([cone([x, 11.799, z], [x, t % 3 === 1 ? 10.902 : 11.16, z + 0.05], 0.173, 0.048, GS.TOOTH)]));
     }
-    gorgosaurBodyMemo = { cell: CELL, blend: 0.9, add, hard, paint: gorgosaurPaint, seed: 11 };
+    const cut = mirrorX([ellipsoid([0.609,12.392,7.152],[0.174,0.151,0.21],GS.HIDE)]);
+    gorgosaurBodyMemo = { cell: CELL, blend: 0.66, add, hard, cut, paint: gorgosaurPaint, seed: 11 };
     return gorgosaurBodyMemo;
   }
 }
@@ -150,8 +162,8 @@ export function gorgosaurJaw(): THREE.BufferGeometry {
     ];
     const hard: Prim[] = [];
     for (let t = 0; t < 5; t++) {
-      const z = 1.0 + t * 0.32, x = 0.45 - t * 0.035;
-      hard.push(...mirrorX([cone([x, 0.0, z], [x, 0.36, z + 0.04], 0.11, 0.035, GS.TOOTH)]));
+      const z = 1.0 + t * 0.32, x = 0.536 - t * 0.047;
+      hard.push(...mirrorX([cone([x, 0.0, z], [x, 0.519, z + 0.04], 0.135, 0.06, GS.TOOTH)]));
     }
     return { cell: CELL, blend: 0.5, add, hard, paint: gorgosaurPaint, seed: 13 };
   });
@@ -193,8 +205,8 @@ export function gorgosaurTail(): THREE.BufferGeometry {
  * `length` fore-and-aft at the root, `thick` side to side.
  */
 function plate(base: V3, height: number, length: number, thick: number, lean: number, splay = 0): Prim {
-  const tip: V3 = [base[0] + splay, base[1] + height, base[2] - height * lean];
-  return blade(base, tip, length / 2, 0.1, Math.max(thick, CELL * 1.1), GS.PLATE);
+  const tip: V3 = [base[0] + splay * length / thick, base[1] + height, base[2] - height * lean];
+  return squash(cone(base, tip, length / 2, 0.085, GS.PLATE), base, [length / thick, 1, 1]);
 }
 
 /**
@@ -1014,6 +1026,8 @@ const GOLEM_BODY_CRACKS: Prim[] = [
 ];
 const GOLEM_ARM_CRACKS: Prim[] = crack([[-1.0, -2.0, 0.9], [-1.25, -3.6, 1.3], [-1.15, -5.0, 1.7]], [-1, 0, 0.3]);
 
+const GOLEM_CRACKS = [...GOLEM_BODY_CRACKS, ...GOLEM_ARM_CRACKS];
+
 function golemPaint(slot: number, p: V3, n: V3): number {
   if (slot === MGS.SHARD) return hide(MG.ROCK, MG.CRUST, p, n, 151);
   // crust plates over basalt, broken up by noise
@@ -1021,7 +1035,7 @@ function golemPaint(slot: number, p: V3, n: V3): number {
   let c = hide(crust ? MG.CRUST : MG.ROCK, scale(MG.CRUST, 1.15), p, n, 155);
   // heat-reddened rock along the cracks
   let near = Infinity;
-  for (const k of [...GOLEM_BODY_CRACKS, ...GOLEM_ARM_CRACKS]) near = Math.min(near, k.d(p[0], p[1], p[2]));
+  for (const k of GOLEM_CRACKS) near = Math.min(near, k.d(p[0], p[1], p[2]));
   if (near < 0.7) c = mix(c, MG.HOT, (0.7 - near) / 0.7 * 0.85);
   return c;
 }
@@ -1308,7 +1322,7 @@ function wyrmBodyBase(): SculptSpec {
   return wyrmBodyMemo;
 }
 
-const WYRM_THROAT: Prim = ellipsoid([0, L(8.85), L(7.55)], [0.42, 0.2, 0.75], 0);
+const WYRM_THROAT: Prim = ellipsoid([0, L(8.85), L(7.55)], [0.731, 0.174, 1.07], 0);
 
 let wyrmEyeMemo: V3 | null = null;
 function wyrmEye(): V3 {
@@ -1537,18 +1551,15 @@ export function leviathanLeg(): THREE.BufferGeometry {
 
 // ================================================================ PREWARM
 
-/**
- * Every sculpted part, so they can be built before a boss arrives. A body
- * takes ~20ms to rasterise; built at spawn, a boss's parts together were a
- * visible hitch right as the fight began.
- */
-const PARTS: (() => THREE.BufferGeometry)[] = [
+/** Each factory returns a unique geometry, including the four detachable
+ * plate shapes shared by the left and right sides of the Colossus. */
+export const bossParts: (() => THREE.BufferGeometry)[] = [
   gorgosaurBody, gorgosaurJaw, gorgosaurLeg, gorgosaurTail, gorgosaurPlates, gorgosaurTailPlates,
   mawBody, mawGlow, mawMuzzleGlow,
   serpentHead, serpentHeadGlow,
   ...Array.from({ length: SERPENT_SEGMENTS }, (_, i) => () => serpentSegment(i)),
   ...Array.from({ length: SERPENT_SEGMENTS }, (_, i) => () => serpentSegmentGlow(i)),
-  colossusBody, colossusGlow, colossusArm, colossusLeg, () => colossusPlates()[0].geo,
+  colossusBody, colossusGlow, colossusArm, colossusLeg, ...[0,1,3,4].map(i => () => colossusPlates()[i].geo),
   reaverBody, reaverGlow, reaverWing,
   mantisBody, mantisGlow, mantisScythe, () => mantisLeg(false), () => mantisLeg(true),
   golemBody, golemLava, golemHeart, golemArm, golemArmLava, golemLeg,
@@ -1559,7 +1570,7 @@ const PARTS: (() => THREE.BufferGeometry)[] = [
 
 /** Build the sculpts one per idle slot (the cache keeps them). */
 export function prewarmBossModels(): void {
-  const queue = [...PARTS];
+  const queue = [...bossParts];
   const idle: (cb: () => void) => void = typeof requestIdleCallback === 'function'
     ? (cb) => requestIdleCallback(cb, { timeout: 2000 })
     : (cb) => setTimeout(cb, 50);

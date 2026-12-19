@@ -2,6 +2,7 @@
 // the mecha can land on the fuselage/wing deck and ride along.
 
 import * as THREE from 'three';
+import { batchArmor, shell, loft } from '../render/armor';
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -35,37 +36,16 @@ export interface PlaneCrash {
 
 function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   return new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: emissive ? 1 : 0 })
   );
 }
 
-/**
- * An octagonal prism built out of four overlapping slabs — a square, a second
- * square rolled 45 degrees, and the two together read as a chamfered tube.
- * Everything else on this aircraft is box-built, so a smooth 16-segment
- * cylinder for the nacelles stuck out as the one non-voxel part of the model.
- */
-function voxelTube(r: number, len: number, color: number, hollow = false): THREE.Group {
-  const g = new THREE.Group();
-  const w = r * 2, thin = r * 0.83;
-  for (const [sw, sh, roll] of [[w, thin, 0], [thin, w, 0], [w * 0.78, w * 0.78, Math.PI / 4]] as const) {
-    const m = box(sw, sh, len, color);
-    m.rotation.z = roll;
-    g.add(m);
-  }
-  if (hollow) {
-    // a darker inner bore so the intake reads as an opening, not a plug
-    const bore = box(r * 1.05, r * 1.05, len * 0.9, 0x1b2028);
-    g.add(bore);
-  }
-  return g;
+function nacelleTube(r: number, len: number, color: number) {
+  return new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.89,len,24).rotateX(Math.PI/2),
+    new THREE.MeshLambertMaterial({color}));
 }
 
-// A detailed block-built wide-body airliner, nose pointing +Z. The collision
-// deck remains intentionally forgiving, but the visible model follows real
-// aircraft anatomy: pressure tube, tapered nose and tail, swept lifting
-// surfaces, engine nacelles, cockpit glazing and navigation lights.
 function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; halfWide: number } {
   const g = new THREE.Group();
   const WHITE = 0xfafbff;
@@ -76,36 +56,12 @@ function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; hal
   const STEEL = 0x87909d;
 
   const LEN = 78, R = 5.4;
-  const addCourse = (w: number, h: number, d: number, z: number, y = 0, color = WHITE) => {
-    const m = box(w, h, d, color);
-    m.position.set(0, y, z);
-    g.add(m);
-    return m;
-  };
-
-  // Main pressure vessel: narrower crown and belly courses create a rounded
-  // cross-section while retaining a flat top that Terra-Armor can stand on.
-  addCourse(9.7, 7.4, 54, 0, 0.15);
-  addCourse(8.3, 1.8, 53, 0, 4.35, WHITE);
-  addCourse(8.5, 2.1, 52, -0.2, -4.15, GREY);
-  addCourse(6.5, 1.0, 49, -0.4, -5.45, DARK);
-
-  // Five stepped forward courses form an aerodynamic radome instead of one
-  // blunt cube. The lowest course projects furthest to suggest the nose droop.
-  const noseCourses = [
-    [9.4, 7.0, 5.0, 28.8, 0.05], [8.2, 6.2, 4.0, 33.2, -0.05],
-    [6.7, 5.0, 3.2, 36.7, -0.25], [4.8, 3.6, 2.4, 39.5, -0.55],
-    [2.7, 2.0, 1.6, 41.5, -0.85],
-  ] as const;
-  for (const [w, h, d, z, y] of noseCourses) addCourse(w, h, d, z, y);
-
-  // The aft pressure body pinches upward into the tail cone.
-  const tailCourses = [
-    [9.0, 6.8, 5.0, -29, 0.25], [7.5, 5.6, 4.0, -33.4, 0.65],
-    [5.8, 4.3, 3.2, -36.9, 1.1], [4.0, 3.0, 2.6, -39.8, 1.55],
-    [2.2, 1.8, 2.0, -42.1, 1.95],
-  ] as const;
-  for (const [w, h, d, z, y] of tailCourses) addCourse(w, h, d, z, y);
+  const fuselage = new THREE.Mesh(loft([
+    [-43,0.488,0.468,0,-2.1],[-36,5.73,4.66,0,-1.03],[-29,9.22,8.6,0,-0.4],
+    [-25,9.89,10.46],[25,9.89,10.46],[31,9.11,8.41],[36,7.136,5.782,0,0.27],
+    [40,4.344,3.535,0,0.71],[42.32,0.658,0.674,0,0.962],
+  ],0.284).rotateX(Math.PI/2),new THREE.MeshLambertMaterial({color:WHITE}));
+  g.add(fuselage);
 
   // Angled cockpit windshield, eyebrow frames and lower radome glazing.
   const cockpit = box(6.2, 1.35, 1.0, DARK);
@@ -145,27 +101,20 @@ function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; hal
       g.add(door, handle);
     }
     const cargo = box(0.2, 1.7, 8, DARK);
-    cargo.position.set(side * 4.58, -3.3, -8);
+    cargo.position.set(side * 4.06, -3.3, -8);
+    cargo.rotation.z = -side * Math.PI/4;
     g.add(cargo);
   }
   const beacon = box(0.65, 0.35, 0.65, RED, 0xff1818);
-  beacon.position.set(0, -5.95, -2);
+  beacon.position.set(0, -5.31, -2);
   g.add(beacon);
 
-  // Swept wings are built in narrowing chordwise courses. Each course moves
-  // aft as it moves outward, producing a genuine leading/trailing edge sweep.
   const WINGSPAN = 62;
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const chord = 19 - i * 2.0;
-      const section = box(4.5, 1.05 - i * 0.08, chord, i === 6 ? RED : WHITE);
-      section.position.set(side * (6.3 + i * 4.15), -1.15 + i * 0.08, -1.5 - i * 1.85);
-      section.rotation.y = side * -0.018;
-      g.add(section);
-      const leading = box(4.2, 0.28, 0.55, GREY);
-      leading.position.set(section.position.x, section.position.y + 0.12, section.position.z + chord / 2);
-      g.add(leading);
-    }
+    const wing = new THREE.Mesh(loft([[3.4,1.15,20,0,-0.5],[12.5,0.955,15,0,-4.21],
+      [31.24,0.45,5.29,0,-13.21]]).rotateZ(-side*Math.PI/2), fuselage.material);
+    wing.position.y = -1;
+    g.add(wing);
     const winglet = box(1.15, 5.2, 3.1, RED);
     winglet.position.set(side * 31, 1.3, -13.3);
     winglet.rotation.z = side * -0.2;
@@ -174,15 +123,20 @@ function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; hal
     // Four high-bypass turbofans. Round nacelles and visible fan hubs make the
     // propulsion immediately recognizable even from below.
     for (const [x, z, scale] of [[12.5, 2.1, 1], [21.5, -3.0, 0.88]] as const) {
-      // Octagonal voxel nacelle: a cowling, a stepped-out intake lip and a
-      // fan hub, all built from slabs like the rest of the airframe.
-      const nacelle = voxelTube(2.5 * scale, 9.5, GREY);
+      const nacelle = nacelleTube(2.5 * scale, 9.5, GREY);
       nacelle.position.set(side * x, -4.2, z);
-      const intake = voxelTube(2.62 * scale, 0.85, DARK, true);
+      const intake = nacelleTube(2.62 * scale, 0.85, DARK);
       intake.position.set(side * x, -4.2, z + 4.95);
-      const fan = voxelTube(0.78 * scale, 0.8, STEEL);
+      const fan = nacelleTube(0.78 * scale, 0.8, STEEL);
       fan.position.set(side * x, -4.2, z + 5.33);
-      const exhaust = box(2.7 * scale, 2.7 * scale, 0.7, DARK);
+      for (let i = 0; i < 14; ++i) {
+        const a = i * Math.PI / 7;
+        const blade = box(0.166,1.609*scale,0.19,STEEL);
+        blade.rotation.z = a + 0.23;
+        blade.position.set(side*x - Math.sin(a)*1.43*scale,-4.2 + Math.cos(a)*1.43*scale,z+5.361);
+        g.add(blade);
+      }
+      const exhaust = nacelleTube(1.59 * scale, 1.05, DARK);
       exhaust.position.set(side * x, -4.2, z - 4.9);
       const pylon = box(1.1, 2.4, 3.8, GREY);
       pylon.position.set(side * x, -2.35, z - 0.3);
@@ -194,28 +148,22 @@ function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; hal
     g.add(nav);
   }
 
-  // tail: vertical fin + horizontal stabilizers
-  // Swept vertical stabilizer, dorsal fairing and segmented tailplanes.
-  for (let i = 0; i < 5; i++) {
-    const fin = box(1.15, 3.1, 9.5 - i * 1.45, i > 2 ? RED : WHITE);
-    fin.position.set(0, 5.1 + i * 2.8, -32.2 - i * 1.05);
-    g.add(fin);
-  }
-  const dorsal = box(1.8, 1.2, 11, GREY);
-  dorsal.position.set(0, 5.3, -29.5);
-  g.add(dorsal);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const stab = box(3.7, 0.75, 8.5 - i * 1.2, i === 3 ? RED : WHITE);
-      stab.position.set(side * (5.7 + i * 3.45), 3.0 + i * 0.08, -32.5 - i * 1.2);
-      g.add(stab);
-    }
+  const fin = new THREE.Mesh(shell(1.29,14,11,0.65,3.8,-5.19), fuselage.material);
+  fin.position.set(0,10.94,-31.21);
+  const cap = box(0.737,1.717,4.27,RED);
+  cap.position.set(0,17.74,-36.27);
+  g.add(fin,cap);
+  for (const side of [-1,1]) {
+    const stab = new THREE.Mesh(loft([[1.98,0.854,9.84,0,-31],[17.684,0.394,4.25,0,-36.31]])
+      .rotateZ(-side*Math.PI/2), fuselage.material);
+    stab.position.y = 2.74;
+    g.add(stab);
   }
 
   // Retracted landing-gear doors and anti-collision light complete the belly.
   for (const side of [-1, 1]) {
     const gearDoor = box(1.6, 0.2, 5.4, DARK);
-    gearDoor.position.set(side * 2.1, -5.7, -5.5);
+    gearDoor.position.set(side * 1.58, -5.224, -5.5);
     g.add(gearDoor);
   }
   const tailLight = box(0.5, 0.5, 0.55, WHITE, 0xffffff);
@@ -224,6 +172,7 @@ function buildPlane(): { group: THREE.Group; deckY: number; halfLen: number; hal
 
   // deck sits on top of the fuselage; wings are slightly lower but the flat
   // deck band covers the whole silhouette so landings feel forgiving
+  batchArmor(g);
   g.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }

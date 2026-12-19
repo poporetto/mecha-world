@@ -100,6 +100,11 @@ export class TouchControls {
                      gap:7px; bottom:calc(10px + env(safe-area-inset-bottom)); }
           .tc-btn { font-size:9px; }
           .tc-btn.big { font-size:10px; }
+          /* The fixed desktop debug button otherwise intercepts Saber taps
+             at phone heights. Use the vacant cells above Dodge and Boost. */
+          .tc-on .debug-btn { top:auto; right:calc(150px + env(safe-area-inset-right));
+                              bottom:calc(85px + env(safe-area-inset-bottom)); }
+          .tc-on .debug-panel { top:10px; right:10px; max-height:calc(100vh - 48px); overflow:auto; }
         }
         /* hint ring showing where the movement stick lives until first touch */
         .tc-hint { position:absolute; left:calc(64px + env(safe-area-inset-left));

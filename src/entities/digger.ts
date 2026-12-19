@@ -6,6 +6,7 @@
 // sites instead of engaging monsters.
 
 import * as THREE from 'three';
+import { batchArmor, shell, metalSky } from '../render/armor';
 import { World } from '../core/world';
 
 const YELLOW = 0xe3ad35;
@@ -16,11 +17,11 @@ const GLASS = 0x70dce8;
 
 function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshStandardMaterial({
       color, emissive, emissiveIntensity: emissive ? 1.5 : 0,
       metalness: color === STEEL || color === DARK ? 0.72 : 0.22,
-      roughness: 0.4, flatShading: true,
+      roughness: 0.4, envMap: metalSky(), envMapIntensity: 0.65,
     }),
   );
   mesh.castShadow = true;
@@ -52,7 +53,9 @@ export class Digger {
       const track = box(0.62, 0.55, 2.25, DARK);
       track.position.set(side * 0.58, 0.36, 0);
       for (let i = 0; i < 3; i++) {
-        const wheel = box(0.38, 0.38, 0.18, STEEL);
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.21,0.21,0.15,12),
+          new THREE.MeshStandardMaterial({color:STEEL,metalness:0.63,envMap:metalSky()}));
+        wheel.rotation.z = Math.PI/2;
         wheel.position.set(side * 0.9, 0.36, -0.68 + i * 0.68);
         g.add(wheel);
       }
@@ -114,11 +117,18 @@ export class Digger {
         bucket.position.set(0, -2.55, 0.35);
         bucket.rotation.x = 0.35;
         arm.add(bucket);
+        for (let j = -2; j <= 2; j++) {
+          const tooth = box(0.087,0.165,0.235,STEEL);
+          tooth.position.set(j*0.135,-2.83,0.608);
+          tooth.rotation.x = 0.35;
+          arm.add(tooth);
+        }
       } else {
         const welder = box(0.28, 0.62, 0.3, GLASS, 0x277785);
         welder.position.set(0, -2.55, 0.32);
         arm.add(welder);
       }
+      batchArmor(arm);
       g.add(arm);
     }
 
@@ -131,6 +141,7 @@ export class Digger {
     const exhaustR = exhaustL.clone();
     exhaustR.position.x = 0.62;
     g.add(hopper, hopperLip, exhaustL, exhaustR);
+    batchArmor(g, [this.beacon]);
     g.visible = false;
   }
 

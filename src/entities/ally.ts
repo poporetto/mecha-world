@@ -9,6 +9,7 @@
 // company, not an extra health bar.
 
 import * as THREE from 'three';
+import { batchArmor, shell, barrel, metalSky } from '../render/armor';
 import { World } from '../core/world';
 
 export interface AllyPalette {
@@ -27,10 +28,10 @@ const DARK = 0x2f333b;
 
 function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshStandardMaterial({
       color, emissive, emissiveIntensity: emissive ? 1.6 : 0,
-      metalness: color === DARK ? 0.7 : 0.2, roughness: 0.34, flatShading: true,
+      metalness: color === DARK ? 0.7 : 0.2, roughness: 0.34, envMap: metalSky(), envMapIntensity: 0.65,
     })
   );
   mesh.castShadow = true;
@@ -149,15 +150,15 @@ export class Ally {
     shieldCore.position.set(-2.03, 0.2, 0.1);
     this.torso.add(shield, shieldBar, shieldInset, shieldCore);
 
-    this.cannon = box(0.46, 0.46, 1.5, STEEL);
-    this.cannon.position.set(1.3, 1.28, 0.35);
-    const muzzle = box(0.3, 0.3, 0.28, DARK);
-    muzzle.position.set(1.3, 1.28, 1.2);
+    this.cannon = barrel(0.25, 1.91, STEEL);
+    this.cannon.position.set(1.3, 1.52, 0.35);
+    const breech = box(0.61, 0.62, 0.68, DARK);
+    breech.position.set(1.3, 1.51, -0.18);
     const cannonRailL = box(0.1, 0.1, 1.35, CREAM);
     cannonRailL.position.set(1.03, 1.52, 0.35);
     const cannonRailR = cannonRailL.clone();
     cannonRailR.position.x = 1.57;
-    this.torso.add(this.cannon, muzzle, cannonRailL, cannonRailR);
+    this.torso.add(this.cannon, breech, cannonRailL, cannonRailR);
 
     // small head sunk between the shoulders
     const head = box(0.62, 0.48, 0.6, CREAM);
@@ -172,6 +173,19 @@ export class Ally {
     headCap.position.set(0, 1.61, -0.02);
     this.torso.add(head, visor, horn, jaw, headCap);
 
+    for (const side of [-1,1]) {
+      for (let i = 0; i < 3; ++i) {
+        const vane = box(0.24,0.027,0.08,STEEL);
+        vane.position.set(side*0.58,0.423+i*0.063,0.762);
+        vane.rotation.x = -0.25;
+        this.torso.add(vane);
+      }
+      const coupler = box(0.113,0.28,0.262,ORANGE);
+      coupler.position.set(side*1.52,-0.23,0);
+      this.torso.add(coupler);
+    }
+    batchArmor(this.torso,[this.cannon]);
+    batchArmor(g);
     g.visible = false;
   }
 
@@ -194,6 +208,7 @@ export class Ally {
     const toe = box(0.68, 0.18, 0.36, ORANGE);
     toe.position.set(0, -1.34, 0.77);
     leg.add(hip, thigh, knee, shin, shinFace, foot, toe);
+    batchArmor(leg);
     return leg;
   }
 

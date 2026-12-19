@@ -15,6 +15,7 @@
 // Both gains are 1 on Low, which makes the patch an exact no-op there.
 
 import * as THREE from 'three';
+import { surfaceDetail } from './surfaceDetail';
 
 /** Shared uniforms: one object each, referenced by every patched program. */
 export const EMITTER_GAIN = { value: 1 };
@@ -72,6 +73,7 @@ export function installHdrMaterials(): void {
   for (const proto of [THREE.MeshLambertMaterial.prototype, THREE.MeshStandardMaterial.prototype]) {
     const p = proto as THREE.Material;
     p.onBeforeCompile = function (this: THREE.Material, shader) {
+      if (this.userData.hide || this.userData.armor) surfaceDetail(shader, !this.userData.armor);
       shader.uniforms.uEmissiveGain = EMISSIVE_GAIN;
       // rim is added after the gain so it never scales into bloom territory
       const rim = this.userData.rim === true;
@@ -99,7 +101,7 @@ export function installHdrMaterials(): void {
         );
     };
     p.customProgramCacheKey = function (this: THREE.Material) {
-      return 'hdr-emissive|' + (this.userData.rim === true ? 'rim|' : '') + (this.userData.hide === true ? 'hide|' : '') + this.onBeforeCompile.toString();
+      return 'hdr-emissive|' + (this.userData.armor ? 'armor|' : '') + (this.userData.rim === true ? 'rim|' : '') + (this.userData.hide === true ? 'hide|' : '') + this.onBeforeCompile.toString();
     };
   }
 }

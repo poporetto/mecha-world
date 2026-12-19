@@ -15,6 +15,7 @@ import {
   gorgosaurBody, gorgosaurEye, gorgosaurJaw, gorgosaurLeg, gorgosaurPlates, gorgosaurTail, gorgosaurTailPlates,
 } from './bossModels';
 import { hideMaterial, V3 } from '../render/voxelSculpt';
+import { metalSky } from '../render/armor';
 import { glow } from '../render/hdr';
 import { World } from '../core/world';
 
@@ -48,7 +49,15 @@ export interface MonsterCtx {
 
 /** A sculpted part with its own lit, vertex-coloured hide material. */
 function hidePart(geo: THREE.BufferGeometry): THREE.Mesh {
-  const m = new THREE.Mesh(geo, hideMaterial());
+  const material = hideMaterial();
+  if (geo.name.startsWith('colossus.')) {
+    material.userData.armor = true;
+    material.metalness = 0.63;
+    material.roughness = 0.399;
+    material.envMap = metalSky();
+    material.envMapIntensity = 0.68;
+  }
+  const m = new THREE.Mesh(geo, material);
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
@@ -57,22 +66,6 @@ function hidePart(geo: THREE.BufferGeometry): THREE.Mesh {
 /** A sculpted light source (eyes, jets, bores): unlit, glows on High. */
 function glowPart(geo: THREE.BufferGeometry): THREE.Mesh {
   return new THREE.Mesh(geo, glow(new THREE.MeshBasicMaterial({ vertexColors: true })));
-}
-
-function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({
-      color, emissive,
-      emissiveIntensity: emissive ? 1.15 : 0,
-      roughness: emissive ? 0.34 : 0.7,
-      metalness: emissive ? 0.22 : 0.08,
-      flatShading: true,
-    })
-  );
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
 /** 1 = opening, 2 = pressured, 3 = cornered and enraged. */
@@ -295,12 +288,19 @@ export abstract class Monster {
    *  before rememberEmissives() so its glow is preserved. */
   protected addCore(localY: number, localZ = -1.5): void {
     this.weakCore = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 2.6, 2.6),
+      new THREE.IcosahedronGeometry(1.42, 1),
       new THREE.MeshStandardMaterial({
         color: 0xffe45c, emissive: 0xffc61a, emissiveIntensity: 1.55,
         roughness: 0.24, metalness: 0.24, flatShading: true,
       })
     );
+    const cage = new THREE.Mesh(
+      new THREE.TorusGeometry(1.38, 0.115, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0x503022, metalness: 0.52, roughness: 0.35 }),
+    );
+    const cross = cage.clone();
+    cross.rotation.y = Math.PI / 2;
+    this.weakCore.add(cage, cross);
     this.weakCore.castShadow = true;
     this.weakCore.position.set(0, localY, localZ);
     this.group.add(this.weakCore);
@@ -460,7 +460,7 @@ export class Kaiju extends Monster {
 
   constructor(x: number, z: number) {
     super(140);
-    // Sculpted voxel anatomy (bossModels.ts) in place of the old crate
+    // Sculpted anatomy (bossModels.ts) in place of the old crate
     // assembly. Pivots, hip positions, the jaw hinge, the beam origin and
     // the dorsal core all keep their meaning; only the meshes changed.
     const part = hidePart;
@@ -472,13 +472,22 @@ export class Kaiju extends Monster {
     // spinning about its own middle
     this.jaw = part(gorgosaurJaw());
     this.jaw.position.set(...GORGOSAUR_JAW_HINGE);
-    this.jaw.rotation.x = 0.22;
+    this.jaw.rotation.x = 0.31;
     this.group.add(this.jaw);
 
     // glowing eyes, set into the hide under the brow ridge
     const eyeAt = gorgosaurEye();
     for (const side of [-1, 1]) {
-      const eye = box(0.24, 0.3, 0.5, 0xffa020, 0xffa020);
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xffcb4a, emissive: 0xff7900 }),
+      );
+      eye.scale.set(0.18, 0.175, 0.327);
+      eye.rotation.x = 0.27;
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), new THREE.MeshStandardMaterial({ color: 0x180e09 }));
+      pupil.position.set(side*0.916, 0, 0.22);
+      pupil.scale.set(0.106, 0.78, 0.12);
+      eye.add(pupil);
       eye.position.set(side * eyeAt[0], eyeAt[1], eyeAt[2]);
       this.group.add(eye);
     }
@@ -654,12 +663,12 @@ export class Kaiju extends Monster {
       this.glowPlates(1 - Math.max(0, this.beamCharge) / 1.1);
       // squares up on you while the throat lights, so the tell is also the aim
       this.aimAt(ctx.playerPos, dt, 1.7 * this.pace);
-      this.jaw.rotation.x = 0.22 + (1 - Math.max(0, this.beamCharge) / 1.1) * 0.6;
+      this.jaw.rotation.x = 0.31 + (1 - Math.max(0, this.beamCharge) / 1.1) * 0.54;
       if (this.beamCharge <= 0) this.beamFire = this.phase === 3 ? 1.5 : 1.1;
       return;
     }
 
-    this.jaw.rotation.x = 0.22;
+    this.jaw.rotation.x = 0.31;
     if (this.vulnerable) return; // not while it is reeling
     this.beamT -= dt;
     if (this.beamT <= 0) this.beamCharge = 1.1;
@@ -683,7 +692,7 @@ export class RocketBeast extends Monster {
 
   constructor(x: number, z: number) {
     super(160);
-    // Sculpted voxel anatomy (bossModels.ts): a hunched artillery beast with
+    // Sculpted anatomy (bossModels.ts): a hunched artillery beast with
     // launch tubes grown out of its shoulders, hovering on jets in its soles.
     this.group.add(hidePart(mawBody()), glowPart(mawGlow()));
     this.muzzleGlow = glowPart(mawMuzzleGlow());
@@ -771,7 +780,7 @@ export class VoltSerpent extends Monster {
 
   constructor(x: number, z: number) {
     super(200);
-    // Sculpted voxel anatomy (bossModels.ts): an armoured eel-dragon head
+    // Sculpted anatomy (bossModels.ts): an armoured eel-dragon head
     // and a chain of tapering, finned body segments.
     this.group.add(hidePart(serpentHead()));
     this.headGlow = glowPart(serpentHeadGlow());
@@ -923,7 +932,7 @@ export class IronColossus extends Monster {
 
   constructor(x: number, z: number) {
     super(340);
-    // Sculpted voxel anatomy (bossModels.ts): a welded-iron construct with a
+    // Sculpted anatomy (bossModels.ts): a welded-iron construct with a
     // furnace heart. Arms swing from the shoulder and legs from the hip, and
     // each fist is part of its arm, so a wind-up lifts the whole limb.
     this.group.add(hidePart(colossusBody()), glowPart(colossusGlow()));
@@ -1068,7 +1077,7 @@ export class SkyReaver extends Monster {
 
   constructor(x: number, z: number) {
     super(190);
-    // Sculpted voxel anatomy (bossModels.ts): a wyvern-raptor on membrane
+    // Sculpted anatomy (bossModels.ts): a wyvern-raptor on membrane
     // wings. Each wing is sculpted in its own root space, so it flaps and
     // folds about the shoulder without moving any shared geometry.
     this.group.add(hidePart(reaverBody()), glowPart(reaverGlow()));
@@ -1178,7 +1187,7 @@ export class CrimsonMantis extends Monster {
 
   constructor(x: number, z: number) {
     super(170);
-    // Sculpted voxel anatomy (bossModels.ts): a praying mantis. The scythes
+    // Sculpted anatomy (bossModels.ts): a praying mantis. The scythes
     // and the four walking legs each pivot where they meet the body.
     this.group.add(hidePart(mantisBody()), glowPart(mantisGlow()));
     const limb = (geo: THREE.BufferGeometry, at: V3, side: number): THREE.Group => {
@@ -1348,7 +1357,7 @@ export class MagmaGolem extends Monster {
 
   constructor(x: number, z: number) {
     super(240);
-    // Sculpted voxel anatomy (bossModels.ts): craggy basalt with lava in the
+    // Sculpted anatomy (bossModels.ts): craggy basalt with lava in the
     // cracks of its crust. Arms pivot at the shoulder with the boulder fists
     // attached, legs at the hip.
     this.group.add(hidePart(golemBody()), glowPart(golemLava()));
@@ -1483,7 +1492,7 @@ export class DeepMaw extends Monster {
 
   constructor(x: number, z: number) {
     super(180);
-    // Sculpted voxel anatomy (bossModels.ts): a lamprey-mouthed sandworm.
+    // Sculpted anatomy (bossModels.ts): a lamprey-mouthed sandworm.
     // Each segment is its own mesh so the body can writhe, and the head
     // rides the top segment so the maw never tears away from the neck.
     this.mouth = new THREE.Group();
@@ -1616,7 +1625,7 @@ export class CinderWyrm extends Monster {
 
   constructor(x: number, z: number) {
     super(185);
-    // Sculpted voxel anatomy (bossModels.ts): a fire drake. Its hide carries
+    // Sculpted anatomy (bossModels.ts): a fire drake. Its hide carries
     // a dim ember emissive, which the hide shader scales by the scale colour,
     // so the pale belly glows with heat and the dark back barely does.
     const body = hidePart(wyrmBody());
@@ -1723,7 +1732,7 @@ export class TideLeviathan extends Monster {
 
   constructor(x: number, z: number) {
     super(230);
-    // Sculpted voxel anatomy (bossModels.ts): an amphibious sea titan with
+    // Sculpted anatomy (bossModels.ts): an amphibious sea titan with
     // a water cannon grown from its right forearm. Fins pivot where they
     // meet the body, legs at the hip.
     this.group.add(hidePart(leviathanBody()), glowPart(leviathanGlow()));

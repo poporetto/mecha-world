@@ -10,8 +10,21 @@ and hunt kaiju-class bosses. Every boss you defeat teaches you a new power.
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm run build    # production bundle in dist/
+npm run build    # production bundle in docs/
+node tests/models.mjs
 ```
+
+## Reviewing the models
+
+With Vite running, open the [six-angle turnaround](http://localhost:5173/model-review.html)
+or compare the [saber stance](http://localhost:5173/model-review.html?view=1&yaw=-27&pose&at=0,6.485,0&elev=-0.164&zoom=1.384)
+with [the title illustration](public/title-screen.png). The viewer loads the same
+procedural meshes and materials as the game. Add `?upgrades` for the Aegis and
+Crimson Edge kit or `?saber&view=1` to cycle the three attacks.
+
+Use `?boss=Kaiju` for Gorgosaur, `?boss=Revenant` for TA-00, or the class name
+of another boss. Support models use `?unit=` with `Ally`, `Digger`, `Tank`,
+`Drone`, `Fighter`, or `Plane`.
 
 ## Controls
 

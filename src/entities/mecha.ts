@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { EMISSIVE_GAIN } from '../render/hdr';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { arm, chassis, cylinder, finished, frustum, helmet, leg, pelvis, plate, WHITE, CYAN } from './terraFrame';
 
 /** Thruster heat the armour takes on under boost. */
 const _BOOST_HEAT = new THREE.Color(0x59d8ff);
@@ -12,127 +12,8 @@ const _BOOST_HEAT = new THREE.Color(0x59d8ff);
 export const MECHA_SCALE = 2.2;
 export const MECHA_NAME = 'TERRA-ARMOR';
 
-const WHITE = 0xf4f5f8;
-const RED = 0xe13b30;
-const CYAN = 0x28dff2;
-const JOINT = 0x3a3d45;
-const DARK = 0x23262b;
 const SABER = 0x63ff83;
 const CRIMSON = 0xff2448;
-const STEEL = 0x89919d;
-
-function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
-  return new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({
-      color,
-      emissive,
-      emissiveIntensity: emissive ? 1.35 : 0,
-      metalness: color === JOINT || color === DARK || color === STEEL ? 0.55 : 0.12,
-      roughness: color === WHITE ? 0.32 : 0.42,
-      flatShading: true,
-    })
-  );
-}
-
-// A small layered plate makes the construction feel manufactured rather than
-// like a single voxel. Keep it boxy so it belongs in the world aesthetic.
-function plate(w: number, h: number, d: number, color = WHITE): THREE.Mesh {
-  const mesh = box(w, h, d, color);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function material(color: number, emissive = 0): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    emissive,
-    emissiveIntensity: emissive ? 1.65 : 0,
-    metalness: color === JOINT || color === DARK || color === STEEL ? 0.62 : 0.18,
-    roughness: color === WHITE ? 0.28 : 0.38,
-    flatShading: true,
-  });
-}
-
-function finished(geometry: THREE.BufferGeometry, color: number, emissive = 0): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry, material(color, emissive));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/** Eight-sided tapered armour block. Unlike a scaled cube it has a deliberate
- * mechanical silhouette from front, side and rear views. */
-function frustum(
-  bottomW: number, topW: number, h: number,
-  bottomD: number, topD: number, color = WHITE
-): THREE.Mesh {
-  // Four discrete courses reproduce the stepped taper of a high-detail voxel
-  // build. The silhouette changes by small increments instead of one huge box
-  // or a smooth diagonal polygon.
-  const courses = 4;
-  const pieces: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < courses; i++) {
-    const t = (i + 0.5) / courses;
-    const w = THREE.MathUtils.lerp(bottomW, topW, t);
-    const d = THREE.MathUtils.lerp(bottomD, topD, t);
-    const piece = new THREE.BoxGeometry(w, h / courses * 1.015, d);
-    piece.translate(0, -h / 2 + h * t, 0);
-    pieces.push(piece);
-  }
-  return finished(mergeGeometries(pieces, false), color);
-}
-
-function cylinder(radius: number, h: number, color: number, _sides = 16): THREE.Mesh {
-  const pieces: THREE.BufferGeometry[] = [];
-  const core = new THREE.BoxGeometry(radius * 1.45, h, radius * 1.45);
-  pieces.push(core);
-  for (const [x, z] of [[-0.72, 0], [0.72, 0], [0, -0.72], [0, 0.72]]) {
-    const tooth = new THREE.BoxGeometry(radius * 0.58, h * 0.82, radius * 0.58);
-    tooth.translate(x * radius, 0, z * radius);
-    pieces.push(tooth);
-  }
-  return finished(mergeGeometries(pieces, false), color);
-}
-
-function capsule(radius: number, straight: number, color: number): THREE.Mesh {
-  const pieces: THREE.BufferGeometry[] = [];
-  const levels = 5;
-  const total = straight + radius * 2;
-  for (let i = 0; i < levels; i++) {
-    const edge = Math.abs(i - (levels - 1) / 2) / ((levels - 1) / 2);
-    const width = radius * 2 * (1 - edge * 0.24);
-    const piece = new THREE.BoxGeometry(width, total / levels * 1.02, width);
-    piece.translate(0, -total / 2 + total * (i + 0.5) / levels, 0);
-    pieces.push(piece);
-  }
-  return finished(mergeGeometries(pieces, false), color);
-}
-
-function sphere(radius: number, color: number, emissive = 0): THREE.Mesh {
-  const pieces: THREE.BufferGeometry[] = [];
-  const core = new THREE.BoxGeometry(radius * 1.42, radius * 1.42, radius * 1.42);
-  pieces.push(core);
-  const capSize = radius * 0.76;
-  for (const [x, y, z] of [
-    [-0.7, 0, 0], [0.7, 0, 0], [0, -0.7, 0],
-    [0, 0.7, 0], [0, 0, -0.7], [0, 0, 0.7],
-  ]) {
-    const cap = new THREE.BoxGeometry(capSize, capSize, capSize);
-    cap.translate(x * radius, y * radius, z * radius);
-    pieces.push(cap);
-  }
-  return finished(mergeGeometries(pieces, false), color, emissive);
-}
-
-function addMirrored(parent: THREE.Object3D, source: THREE.Object3D): THREE.Object3D {
-  const mirror = source.clone();
-  mirror.position.x *= -1;
-  mirror.rotation.z *= -1;
-  parent.add(source, mirror);
-  return mirror;
-}
 
 export class MechaModel {
   group = new THREE.Group();
@@ -183,26 +64,26 @@ export class MechaModel {
 
   constructor() {
     const g = this.group;
-    g.scale.setScalar(MECHA_SCALE);
+    // The rig is authored facing +Z. Mirror the complete pose so the saber
+    // is in the pilot’s right hand as in the title illustration. The palm
+    // muzzle inherits the same transform when reporting its world position.
+    g.scale.set(-MECHA_SCALE, MECHA_SCALE, MECHA_SCALE);
 
-    // The turnaround has long legs, a narrow waist and compact torso. Keeping
-    // those ratios here is what prevents the frame reading as a blocky mascot.
-    this.legL = this.makeLeg(-0.37);
-    this.legR = this.makeLeg(0.37);
-    this.kneeL = (this.legL as THREE.Group & { lower: THREE.Group }).lower;
-    this.kneeR = (this.legR as THREE.Group & { lower: THREE.Group }).lower;
+    pelvis(g);
+    [this.legL, this.kneeL] = leg(-1);
+    [this.legR, this.kneeR] = leg(1);
     g.add(this.legL, this.legR);
 
     const makeDashJet = (x: number): THREE.Group => {
       const jet = new THREE.Group();
       jet.position.set(x, 0.48, -0.42);
       const core = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 0.16, 2.1),
+        new THREE.CylinderGeometry(0.113, 0.01, 2.1, 12).rotateX(Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0xbff7ff, toneMapped: false })
       );
       core.position.z = -1.05;
       const halo = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.42, 2.5),
+        new THREE.CylinderGeometry(0.22, 0.012, 2.5, 12).rotateX(Math.PI / 2),
         new THREE.MeshBasicMaterial({ color: 0x168cff, transparent: true, opacity: 0.48,
           blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
       );
@@ -217,154 +98,25 @@ export class MechaModel {
     this.dashJetL = makeDashJet(-0.37);
     this.dashJetR = makeDashJet(0.37);
 
-    // Narrow mechanical pelvis, red belt clasp, and four independent skirt
-    // plates reproduce the front/rear pattern without a single large cube.
-    const hipCore = cylinder(0.48, 0.34, DARK, 12);
-    hipCore.position.y = 2.08;
-    hipCore.rotation.z = Math.PI / 2;
-    const belt = frustum(0.82, 0.76, 0.2, 0.5, 0.46, DARK);
-    belt.position.y = 2.08;
-    const buckle = plate(0.26, 0.2, 0.11, RED);
-    buckle.position.set(0, 2.08, 0.34);
-    const buckleLight = plate(0.1, 0.1, 0.025, 0xffdc69);
-    buckleLight.position.set(0, 2.08, 0.405);
-    g.add(hipCore, belt, buckle, buckleLight);
-
-    for (const side of [-1, 1]) {
-      const hipBlock = frustum(0.25, 0.28, 0.24, 0.22, 0.25, WHITE);
-      hipBlock.position.set(side * 0.31, 2.08, 0.27);
-      const hipLamp = plate(0.075, 0.075, 0.025, 0xffd34e);
-      hipLamp.position.set(side * 0.31, 2.08, 0.405);
-      g.add(hipBlock, hipLamp);
-    }
-
-    for (const side of [-1, 1]) {
-      const frontSkirt = frustum(0.22, 0.32, 0.55, 0.12, 0.16, WHITE);
-      frontSkirt.position.set(side * 0.25, 1.8, 0.36);
-      frontSkirt.rotation.z = side * -0.08;
-      frontSkirt.rotation.x = 0.12;
-      const sideSkirt = frustum(0.16, 0.23, 0.48, 0.4, 0.33, WHITE);
-      sideSkirt.position.set(side * 0.55, 1.83, -0.01);
-      sideSkirt.rotation.z = side * -0.14;
-      const rearSkirt = frustum(0.23, 0.3, 0.5, 0.12, 0.16, WHITE);
-      rearSkirt.position.set(side * 0.24, 1.82, -0.36);
-      rearSkirt.rotation.x = -0.12;
-      g.add(frontSkirt, sideSkirt, rearSkirt);
-    }
-
-    this.torso = new THREE.Group();
-    this.torso.position.y = 2.25;
+    this.torso = chassis();
+    this.head = helmet();
+    [this.armL, this.elbowL] = arm(-1);
+    [this.armR, this.elbowR] = arm(1);
+    this.torso.add(this.head, this.armL, this.armR);
     g.add(this.torso);
+    this.muzzle = finished(new THREE.SphereGeometry(0.05, 10, 6), 0xffb0e8, 0xffb0e8);
+    this.muzzle.position.set(0, -1.07, 0.1);
+    this.muzzle.visible = false;
+    this.elbowL.add(this.muzzle);
 
-    // Ribbed black abdomen and a tapered white thoracic shell.
-    const spine = capsule(0.27, 0.30, DARK);
-    spine.position.y = 0.34;
-    spine.scale.z = 0.62;
-    this.torso.add(spine);
-    for (const y of [0.18, 0.34, 0.5]) {
-      const rib = cylinder(0.30, 0.06, STEEL, 12);
-      rib.position.y = y;
-      rib.scale.z = 0.60;
-      this.torso.add(rib);
-    }
-    // White shell over the back of the abdomen: the frame should be glimpsed
-    // at the joints, not run as a dark column the length of the spine.
-    const lumbarShell = frustum(0.44, 0.36, 0.46, 0.20, 0.16, WHITE);
-    lumbarShell.position.set(0, 0.36, -0.20);
-    this.torso.add(lumbarShell);
-    const chestCore = frustum(1.1, 1.48, 0.92, 0.62, 0.7, WHITE);
-    chestCore.position.y = 1.03;
-    this.torso.add(chestCore);
-    // Sloped clavicle rails give the upper body the raised, angular shoulder
-    // line visible in the action references.
-    for (const side of [-1, 1]) {
-      const clavicle = frustum(0.24, 0.44, 0.18, 0.5, 0.62, WHITE);
-      clavicle.position.set(side * 0.52, 1.52, 0.13);
-      clavicle.rotation.z = side * -0.28;
-      clavicle.rotation.x = -0.08;
-      const abdomenAccent = frustum(0.1, 0.16, 0.3, 0.08, 0.11, RED);
-      abdomenAccent.position.set(side * 0.42, 0.67, 0.37);
-      abdomenAccent.rotation.z = side * -0.18;
-      this.torso.add(clavicle, abdomenAccent);
-    }
-
-    // Layered red butterfly chest motif from the front turnaround.
-    for (const side of [-1, 1]) {
-      const pectoral = frustum(0.44, 0.54, 0.33, 0.09, 0.12, RED);
-      pectoral.position.set(side * 0.34, 1.27, 0.540);
-      pectoral.rotation.z = side * 0.22;
-      const lowerPec = frustum(0.23, 0.30, 0.17, 0.06, 0.08, RED);
-      lowerPec.position.set(side * 0.31, 0.99, 0.535);
-      lowerPec.rotation.z = side * -0.22;
-      const whiteEdge = frustum(0.18, 0.28, 0.48, 0.08, 0.1, WHITE);
-      whiteEdge.position.set(side * 0.72, 1.13, 0.46);
-      whiteEdge.rotation.z = side * -0.12;
-      this.torso.add(pectoral, lowerPec, whiteEdge);
-    }
-    const sternum = frustum(0.46, 0.54, 0.74, 0.17, 0.21, WHITE);
-    sternum.position.set(0, 1.15, 0.50);
-    const sternumRed = frustum(0.09, 0.16, 0.3, 0.058, 0.092, RED);
-    sternumRed.position.set(0, 1.08, 0.596);
-    this.torso.add(sternum, sternumRed);
-    // Fine panel breaks catch light across the broad white chest without
-    // changing the turnaround silhouette. They read as service hatches up
-    // close and as controlled value separation from the gameplay camera.
-    for (const side of [-1, 1]) {
-      const chestSeam = plate(0.26, 0.025, 0.018, DARK);
-      chestSeam.position.set(side * 0.48, 1.43, 0.607);
-      chestSeam.rotation.z = side * 0.2;
-      const chestBolt = plate(0.045, 0.045, 0.022, STEEL);
-      chestBolt.position.set(side * 0.62, 1.20, 0.592);
-      this.torso.add(chestSeam, chestBolt);
-    }
-    // Narrow stepped side ribs preserve the reference's sharp chest wedge
-    // when the model is viewed in profile.
-    for (const side of [-1, 1]) {
-      const sideRib = frustum(0.08, 0.13, 0.66, 0.4, 0.52, WHITE);
-      sideRib.position.set(side * 0.78, 1.08, -0.01);
-      sideRib.rotation.z = side * -0.08;
-      const sideCut = plate(0.055, 0.25, 0.38, DARK);
-      sideCut.position.set(side * 0.84, 0.78, -0.03);
-      this.torso.add(sideRib, sideCut);
-    }
-
-    // Raised white collar with a black neck ring.
-    const neck = cylinder(0.27, 0.31, JOINT, 16);
-    neck.position.y = 1.74;
-    const collarL = frustum(0.28, 0.48, 0.22, 0.46, 0.54, WHITE);
-    collarL.position.set(-0.43, 1.62, 0);
-    collarL.rotation.z = -0.12;
-    addMirrored(this.torso, collarL);
-    // small gold intake under the collar — a reference detail that was missing
-    const collarVent = plate(0.3, 0.09, 0.06, 0xffdc69);
-    collarVent.position.set(0, 1.5, 0.5);
-    const collarVentRim = plate(0.36, 0.05, 0.05, DARK);
-    collarVentRim.position.set(0, 1.44, 0.5);
-    this.torso.add(neck, collarVent, collarVentRim);
-
-    // Compact reference-accurate rear pack: dark central machinery, white
-    // cover panels and two lower nozzles visible from the back/side views.
-    const backpack = frustum(0.66, 0.76, 0.7, 0.22, 0.27, DARK);
-    backpack.position.set(0, 1.06, -0.5);
-    const packCover = frustum(0.52, 0.58, 0.48, 0.1, 0.13, WHITE);
-    packCover.position.set(0, 1.13, -0.66);
-    const packInset = plate(0.24, 0.28, 0.045, DARK);
-    packInset.position.set(0, 1.1, -0.75);
-    // The dark pack core must not read as a tall black rectangle in profile.
-    // Small white side casings leave only a narrow machinery seam exposed.
-    const packSideL = frustum(0.06, 0.08, 0.62, 0.34, 0.28, WHITE);
-    packSideL.position.set(-0.46, 1.08, -0.57);
-    const packSideR = packSideL.clone();
-    packSideR.position.x = 0.46;
-    this.torso.add(backpack, packCover, packInset, packSideL, packSideR);
-    this.thrusterL = cylinder(0.14, 0.42, 0xffb054, 14);
-    this.thrusterL.position.set(-0.25, 0.65, -0.69);
+    this.thrusterL = cylinder(0.134, 0.16, 0xffb054, 14);
+    this.thrusterL.position.set(-0.25, 0.36, -0.69);
     const burnerMaterial = this.thrusterL.material as THREE.MeshStandardMaterial;
     burnerMaterial.emissive.setHex(0xff6b24);
     burnerMaterial.emissiveIntensity = 4.5;
     burnerMaterial.toneMapped = false;
     const flameCore = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.82, 0.13),
+      new THREE.CylinderGeometry(0.116, 0.008, 1.18, 12),
       new THREE.MeshBasicMaterial({
         color: 0xfff0a6,
         blending: THREE.AdditiveBlending,
@@ -374,7 +126,7 @@ export class MechaModel {
     );
     flameCore.position.y = -0.48;
     const flameHalo = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 1.05, 0.36),
+      new THREE.CylinderGeometry(0.206, 0.003, 1.51, 14),
       new THREE.MeshBasicMaterial({
         color: 0xff5a1f,
         transparent: true,
@@ -390,146 +142,14 @@ export class MechaModel {
     this.thrusterL.add(flameHalo, flameCore, burnerLight);
     this.thrusterL.visible = false;
     this.thrusterR = this.thrusterL.clone();
-    this.thrusterR.position.x = 0.34;
     this.thrusterR.position.x = 0.25;
     this.torso.add(this.thrusterL, this.thrusterR);
 
-    // Side-profile-led helmet. Front is +Z and rear is -Z. The silhouette is
-    // assembled in short voxel courses so the profile reads as a compact dome,
-    // not a long rectangular head.
-    this.head = new THREE.Group();
-    this.head.position.y = 1.93;
-    // The reference helmet is compact relative to the shoulder armour; keeping
-    // the underlying voxels slightly compressed vertically prevents the long
-    // face/neck seen in the rejected in-game profile.
-    this.head.scale.set(0.95, 0.75, 0.84);
-    const headCore = plate(0.46, 0.38, 0.42, DARK);
-    headCore.position.set(0, 0.01, -0.03);
-
-    // Four progressively smaller crown courses reproduce the rounded stair-step
-    // dome in the supplied side view. Each upper course also retreats rearward.
-    const crownLower = plate(0.56, 0.099, 0.5, WHITE);
-    crownLower.position.set(0, 0.1995, -0.03);
-    const crownMid = plate(0.54, 0.09, 0.46, WHITE);
-    crownMid.position.set(0, 0.2895, -0.06);
-    const crownHigh = plate(0.46, 0.081, 0.38, WHITE);
-    crownHigh.position.set(0, 0.34, -0.1);
-    const crownTop = plate(0.34, 0.072, 0.28, WHITE);
-    crownTop.position.set(0, 0.405, -0.13);
-    const rearShell = plate(0.56, 0.34, 0.13, WHITE);
-    rearShell.position.set(0, 0.12, -0.27);
-
-    // The brow projects only a little beyond the dome. The eye sits inside a
-    // black socket instead of protruding as a turquoise block.
-    const browBase = plate(0.58, 0.1, 0.2, WHITE);
-    browBase.position.set(0, 0.2, 0.25);
-    const browTip = plate(0.5, 0.08, 0.14, WHITE);
-    browTip.position.set(0, 0.155, 0.38);
-    const visorMask = plate(0.58, 0.17, 0.12, DARK);
-    visorMask.position.set(0, 0.045, 0.35);
-    const visorRows: THREE.Mesh[] = [];
-    const visorSpecs = [
-      { w: 0.18, h: 0.05, y: 0.078, x: 0.095 },
-      { w: 0.15, h: 0.045, y: 0.032, x: 0.075 },
-      { w: 0.11, h: 0.038, y: -0.008, x: 0.055 },
-    ];
-    for (const spec of visorSpecs) {
-      for (const side of [-1, 1]) {
-        const row = plate(spec.w, spec.h, 0.04, CYAN);
-        (row.material as THREE.MeshStandardMaterial).emissive.setHex(CYAN);
-        (row.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.9;
-        row.position.set(side * spec.x, spec.y, 0.426);
-        visorRows.push(row);
-      }
-    }
-
-    // Short, tightly layered face. The previous jaw hung too far below the
-    // visor and made the helmet look like a long animal muzzle.
-    const noseBridge = plate(0.3, 0.09, 0.12, WHITE);
-    noseBridge.position.set(0, -0.035, 0.43);
-    const mouth = plate(0.27, 0.085, 0.13, WHITE);
-    mouth.position.set(0, -0.125, 0.385);
-    const jaw = plate(0.3, 0.1, 0.18, WHITE);
-    jaw.position.set(0, -0.215, 0.29);
-    const chin = plate(0.17, 0.08, 0.12, WHITE);
-    chin.position.set(0, -0.29, 0.29);
-    const neckGap = plate(0.46, 0.09, 0.38, DARK);
-    neckGap.position.set(0, -0.29, -0.005);
-
-    this.head.add(
-      headCore, rearShell, crownLower, crownMid, crownHigh, crownTop,
-      browBase, browTip, visorMask, ...visorRows,
-      noseBridge, mouth, jaw, chin, neckGap
-    );
-
-    // The visible side is made from several small plates. There is deliberately
-    // no full-height temple slab: that was the large blank rectangle which made
-    // the old render diverge from the reference.
-    for (const side of [-1, 1]) {
-      const upperTemple = plate(0.035, 0.18, 0.21, WHITE);
-      upperTemple.position.set(side * 0.301, 0.145, 0.115);
-      const rearTemple = plate(0.035, 0.25, 0.2, WHITE);
-      rearTemple.position.set(side * 0.301, 0.065, -0.155);
-      const lowerTemple = plate(0.035, 0.12, 0.23, WHITE);
-      lowerTemple.position.set(side * 0.301, -0.105, 0.01);
-      const cheek = plate(0.035, 0.17, 0.2, WHITE);
-      cheek.position.set(side * 0.301, -0.135, 0.245);
-      const eyeSocket = plate(0.035, 0.18, 0.22, DARK);
-      eyeSocket.position.set(side * 0.321, 0.04, 0.35);
-      const earDark = plate(0.04, 0.17, 0.115, DARK);
-      earDark.position.set(side * 0.322, 0.04, -0.285);
-      const ear = plate(0.035, 0.115, 0.065, WHITE);
-      ear.position.set(side * 0.344, 0.04, -0.285);
-      this.head.add(
-        upperTemple, rearTemple, lowerTemple, cheek, eyeSocket, earDark, ear
-      );
-
-    }
-
-    // Rear black cavity and camera remain visible behind the white shell.
-    const rearMask = plate(0.34, 0.22, 0.08, DARK);
-    rearMask.position.set(0, -0.12, -0.405);
-    const rearCam = plate(0.16, 0.07, 0.04, RED);
-    rearCam.position.set(0, 0.14, -0.405);
-    this.head.add(rearMask, rearCam);
-
-    // Thick stepped antennae rise from the rear temple and sweep backward.
-    // Using discrete blocks preserves the voxel reference and avoids the thin,
-    // misplaced red spike seen in the previous render.
-    for (const side of [-1, 1]) {
-      const horn = new THREE.Group();
-      // Compact five-course antennae: tall enough to frame the crown, with a
-      // restrained outward V and almost no rear rake, matching the turnaround.
-      for (let i = 0; i < 5; i++) {
-        const t = i / 4;
-        const segment = plate(0.095 - t * 0.015, 0.11, 0.095 - t * 0.015, RED);
-        segment.position.set(side * i * 0.018, i * 0.105, -i * 0.014);
-        horn.add(segment);
-      }
-      // Identical mount depth and mirrored lateral placement keep the red
-      // antennae perfectly symmetrical from the front and rear.
-      horn.position.set(side * 0.23, 0.35, -0.245);
-      horn.rotation.z = side * -0.12;
-      horn.rotation.x = 0.03;
-      this.head.add(horn);
-    }
-    this.torso.add(this.head);
-
-    this.armL = this.makeArm(-0.9, true);
-    this.armR = this.makeArm(0.9, false);
-    this.elbowL = (this.armL as THREE.Group & { lower: THREE.Group }).lower;
-    this.elbowR = (this.armR as THREE.Group & { lower: THREE.Group }).lower;
-    this.torso.add(this.armL, this.armR);
-
-    // Voxel hilt and beam match the block-built reference.
-    const hilt = cylinder(0.1, 0.48, STEEL, 14);
-    hilt.position.set(0, -1.01, 0.22);
-    this.elbowR.add(hilt);
-    this.saberBlade = finished(new THREE.BoxGeometry(0.13, 3.15, 0.13), SABER, SABER);
+    this.saberBlade = finished(new THREE.CylinderGeometry(0.073, 0.036, 3.15, 12), SABER, SABER);
     this.saberBlade.position.set(0, -2.82, 0.22);
     this.saberBlade.visible = false;
     this.saberGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(0.3, 3.2, 0.3),
+      new THREE.CylinderGeometry(0.143, 0.081, 3.2, 12),
       new THREE.MeshBasicMaterial({ color: SABER, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     this.saberBlade.add(this.saberGlow);
@@ -538,7 +158,7 @@ export class MechaModel {
     // than the blade so each echo can lag at a different angle.
     for (let i = 0; i < 4; i++) {
       const trail = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08 + i * 0.045, 3.08, 0.09),
+        new THREE.CylinderGeometry(0.04 + i * 0.023, 0.032, 3.08, 8),
         new THREE.MeshBasicMaterial({
           color: SABER, transparent: true, opacity: 0,
           blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
@@ -619,38 +239,45 @@ export class MechaModel {
 
     // Split chest carapace preserves the red Terra-Armor emblem beneath it.
     for (const side of [-1, 1]) {
-      const chest = frustum(0.42, 0.62, 0.72, 0.14, 0.2, WHITE);
-      chest.position.set(side * 0.53, 1.13, 0.67);
-      chest.rotation.z = side * -0.17;
+      const chest = frustum(0.228, 0.428, 0.667, 0.212, 0.249, WHITE);
+      chest.position.set(side * 0.501, 1.133, 0.504);
+      chest.rotation.set(0.089, side * 0.245, -side * 0.176);
       add(this.torso, chest);
-      const chestRim = plate(0.12, 0.56, 0.08, CYAN);
-      chestRim.position.set(side * 0.29, 1.12, 0.79);
-      chestRim.rotation.z = side * -0.1;
+      const chestRim = plate(0.049, 0.45, 0.066, CYAN);
+      chestRim.position.set(side * 0.373, 1.118, 0.642);
+      chestRim.rotation.x = 0.137;
       const rimMat = chestRim.material as THREE.MeshStandardMaterial;
       rimMat.emissive.setHex(0x087d9d);
       rimMat.emissiveIntensity = 1.8;
       add(this.torso, chestRim);
 
       const shoulder = frustum(0.66, 0.46, 0.24, 0.76, 0.58, WHITE);
-      shoulder.position.set(side * 0.08, 0.6, -0.02);
+      shoulder.position.set(side * 0.08, 0.518, -0.02);
       shoulder.rotation.z = side * -0.1;
       add(side < 0 ? this.armL : this.armR, shoulder);
 
       const forearm = frustum(0.46, 0.36, 0.58, 0.16, 0.12, WHITE);
-      forearm.position.set(side * 0.05, -0.42, 0.42);
+      forearm.position.set(side * 0.05, -0.387, 0.271);
+      forearm.rotation.x = 0.163;
       add(side < 0 ? this.elbowL : this.elbowR, forearm);
 
-      const thigh = frustum(0.45, 0.33, 0.62, 0.14, 0.1, WHITE);
-      thigh.position.set(side * 0.04, -0.48, 0.46);
+      const thigh = frustum(0.39, 0.368, 0.459, 0.14, 0.1, WHITE);
+      thigh.position.set(side * 0.04, -0.49, 0.295);
       add(side < 0 ? this.legL : this.legR, thigh);
 
       const shin = frustum(0.5, 0.36, 0.66, 0.16, 0.11, WHITE);
-      shin.position.set(side * 0.04, -0.55, 0.48);
+      shin.position.set(side * 0.04, -0.52, 0.348);
+      shin.rotation.x = -0.156;
       add(side < 0 ? this.kneeL : this.kneeR, shin);
     }
 
-    const aegisCore = plate(0.26, 0.32, 0.1, CYAN);
-    aegisCore.position.set(0, 1.2, 0.81);
+    const socket = cylinder(0.145, 0.095, 0x23262b, 8);
+    socket.rotation.x = Math.PI / 2;
+    socket.position.set(0, 1.156, 0.693);
+    add(this.torso, socket);
+    const aegisCore = cylinder(0.098, 0.041, CYAN, 8);
+    aegisCore.rotation.x = Math.PI / 2;
+    aegisCore.position.set(0, 1.156, 0.744);
     const coreMat = aegisCore.material as THREE.MeshStandardMaterial;
     coreMat.emissive.setHex(CYAN);
     coreMat.emissiveIntensity = 2.5;
@@ -659,157 +286,11 @@ export class MechaModel {
     // Rear stabilisers make the upgrade readable from the normal chase camera.
     for (const side of [-1, 1]) {
       const fin = frustum(0.13, 0.2, 0.74, 0.42, 0.3, WHITE);
-      fin.position.set(side * 0.62, 1.15, -0.74);
+      fin.position.set(side * 0.563, 1.15, -0.74);
       fin.rotation.z = side * -0.18;
       fin.rotation.x = -0.1;
       add(this.torso, fin);
     }
-  }
-
-  // The leg is two pivots: a hip group, and a knee group holding everything
-  // below it, so the walk cycle can actually flex rather than swing rigidly.
-  private makeLeg(x: number): THREE.Group {
-    const leg = new THREE.Group();
-    leg.position.set(x, 2.08, 0);
-    const hipJoint = sphere(0.25, JOINT);
-    const thighCore = capsule(0.2, 0.72, JOINT);
-    thighCore.position.y = -0.58;
-    const thighFront = frustum(0.34, 0.42, 0.92, 0.27, 0.35, WHITE);
-    thighFront.position.set(0, -0.53, 0.14);
-    const thighSideL = frustum(0.09, 0.14, 0.74, 0.31, 0.38, WHITE);
-    thighSideL.position.set(-0.22, -0.53, -0.01);
-    const thighSideR = thighSideL.clone();
-    thighSideR.position.x = 0.22;
-    const thighRed = frustum(0.2, 0.28, 0.22, 0.08, 0.1, RED);
-    thighRed.position.set(x < 0 ? -0.16 : 0.16, -0.73, 0.31);
-    const kneePad = frustum(0.3, 0.38, 0.35, 0.12, 0.18, RED);
-    kneePad.position.set(x < 0 ? -0.1 : 0.1, -1.18, 0.3);
-    // Rear armour. The white plating only covered the front and sides, so from
-    // behind the legs read as the bare charcoal frame — the reference keeps
-    // them white from every angle.
-    const thighRear = frustum(0.30, 0.38, 0.86, 0.24, 0.31, WHITE);
-    thighRear.position.set(0, -0.55, -0.16);
-    const thighRearVent = plate(0.16, 0.30, 0.04, DARK);
-    thighRearVent.position.set(0, -0.62, -0.32);
-    leg.add(hipJoint, thighCore, thighFront, thighSideL, thighSideR, thighRed, kneePad,
-            thighRear, thighRearVent);
-
-    const lower = new THREE.Group();
-    lower.position.y = -1.2;
-    const knee = cylinder(0.25, 0.42, JOINT, 14);
-    knee.rotation.z = Math.PI / 2;
-    const calfCore = capsule(0.18, 0.77, JOINT);
-    calfCore.position.y = -0.62;
-    const shin = frustum(0.43, 0.34, 1.04, 0.36, 0.27, WHITE);
-    shin.position.set(0, -0.61, 0.08);
-    const shinInset = plate(0.15, 0.45, 0.035, DARK);
-    shinInset.position.set(0, -0.58, 0.3);
-    const shinBlade = frustum(0.22, 0.31, 0.75, 0.1, 0.14, WHITE);
-    shinBlade.position.set(0, -0.53, 0.35);
-    // Thin red trim only. Full red shin and calf blocks made the legs read
-    // red-based; the reference keeps them white below the knee cap.
-    const shinRed = frustum(0.07, 0.10, 0.26, 0.06, 0.075, RED);
-    shinRed.position.set(x < 0 ? -0.19 : 0.19, -0.30, 0.42);
-    const shinServiceMark = plate(0.055, 0.16, 0.025, STEEL);
-    shinServiceMark.position.set(x < 0 ? 0.15 : -0.15, -0.76, 0.425);
-    const calfRed = frustum(0.05, 0.07, 0.30, 0.07, 0.10, RED);
-    calfRed.position.set(x < 0 ? 0.27 : -0.27, -0.62, -0.17);
-    const ankle = cylinder(0.18, 0.28, JOINT, 12);
-    ankle.position.y = -1.27;
-    ankle.rotation.z = Math.PI / 2;
-    const heel = frustum(0.41, 0.32, 0.31, 0.48, 0.42, WHITE);
-    heel.position.set(0, -1.34, -0.08);
-    const foot = frustum(0.51, 0.43, 0.28, 0.82, 0.67, WHITE);
-    foot.position.set(0, -1.48, 0.17);
-    const sole = plate(0.55, 0.1, 0.86, RED);
-    sole.position.set(0, -1.63, 0.18);
-    const toe = frustum(0.53, 0.43, 0.19, 0.34, 0.49, RED);
-    toe.position.set(0, -1.48, 0.56);
-    const calfRear = frustum(0.36, 0.29, 0.94, 0.30, 0.23, WHITE);
-    calfRear.position.set(0, -0.63, -0.14);
-    const calfVent = plate(0.18, 0.34, 0.04, DARK);
-    calfVent.position.set(0, -0.52, -0.30);
-    lower.add(knee, calfCore, shin, shinInset, shinBlade, shinRed, shinServiceMark, calfRed, ankle, heel, foot, sole, toe,
-              calfRear, calfVent);
-    leg.add(lower);
-    (leg as THREE.Group & { lower: THREE.Group }).lower = lower;
-    return leg;
-  }
-
-  private makeArm(x: number, rifle: boolean): THREE.Group {
-    const arm = new THREE.Group();
-    arm.position.set(x, 1.3, 0);
-    const shoulderJoint = sphere(0.29, JOINT);
-    // Three layers create the red-edged rounded pauldron in the reference.
-    const pauldron = frustum(0.60, 0.77, 0.46, 0.52, 0.65, WHITE);
-    pauldron.scale.set(1, 1, 1);
-    pauldron.position.set(x > 0 ? 0.05 : -0.05, 0.19, 0);
-    pauldron.rotation.z = x > 0 ? -0.08 : 0.08;
-    // thinner red outer cheek: in the reference the pauldron reads white with
-    // a red edge, not a red block with white behind it
-    const outerCap = sphere(0.37, RED);
-    outerCap.scale.set(0.15, 0.70, 0.42);
-    outerCap.position.set(x > 0 ? 0.525 : -0.525, 0.17, 0);
-    const topInset = frustum(0.42, 0.3, 0.14, 0.6, 0.5, WHITE);
-    topInset.position.set(0, 0.4, 0);
-    topInset.rotation.x = -0.1;
-    // single red cap sitting across the whole top surface of the pauldron
-    const capBrow = frustum(0.51, 0.66, 0.14, 0.27, 0.34, RED);
-    capBrow.position.set(x > 0 ? 0.05 : -0.05, 0.41, 0.02);
-    capBrow.rotation.z = x > 0 ? -0.06 : 0.06;
-    // From the right side the pauldron is a red outer frame around a recessed
-    // charcoal panel, with a white lower cheek rather than a solid red slab.
-    const shoulderInset = plate(0.045, 0.22, 0.23, 0x090a0d);
-    shoulderInset.position.set(x > 0 ? 0.535 : -0.535, 0.07, -0.015);
-    const shoulderLower = plate(0.052, 0.17, 0.3, WHITE);
-    shoulderLower.position.set(x > 0 ? 0.55 : -0.55, -0.145, 0.015);
-    const rimFront = plate(0.055, 0.34, 0.1, RED);
-    rimFront.position.set(x > 0 ? 0.565 : -0.565, 0.1, 0.21);
-    const rimRear = rimFront.clone();
-    rimRear.position.z = -0.21;
-    const upperCore = capsule(0.18, 0.5, JOINT);
-    upperCore.position.y = -0.5;
-    const upperFront = frustum(0.31, 0.38, 0.62, 0.27, 0.33, WHITE);
-    upperFront.position.set(0, -0.49, 0.08);
-    const upperRed = frustum(0.05, 0.08, 0.22, 0.06, 0.075, RED);
-    upperRed.position.set(x > 0 ? 0.23 : -0.23, -0.56, 0.21);
-    const upperRear = frustum(0.27, 0.34, 0.58, 0.24, 0.29, WHITE);
-    upperRear.position.set(0, -0.49, -0.10);
-    const elbowJoint = cylinder(0.21, 0.38, DARK, 14);
-    elbowJoint.position.y = -0.91;
-    elbowJoint.rotation.z = Math.PI / 2;
-
-    // Independent elbow pivot. Everything below the joint is local to this
-    // group so hands and weapons naturally follow forearm articulation.
-    const lower = new THREE.Group();
-    lower.position.y = -0.91;
-    const foreCore = capsule(0.17, 0.56, JOINT);
-    foreCore.position.y = -0.43;
-    const fore = frustum(0.36, 0.28, 0.78, 0.38, 0.29, WHITE);
-    fore.position.set(0, -0.42, 0.04);
-    const foreGuard = frustum(0.13, 0.17, 0.24, 0.08, 0.10, RED);
-    foreGuard.position.set(0, -0.34, 0.27);
-    const foreVent = plate(0.12, 0.055, 0.025, DARK);
-    foreVent.position.set(0, -0.58, 0.235);
-    const fist = sphere(0.21, JOINT);
-    fist.position.y = -0.91;
-    fist.scale.set(0.9, 1.05, 0.9);
-    lower.add(foreCore, fore, foreGuard, foreVent, fist);
-    arm.add(
-      shoulderJoint, pauldron, outerCap, topInset, upperCore, upperFront,
-      capBrow, shoulderInset, shoulderLower, rimFront, rimRear,
-      upperRed, upperRear, elbowJoint, lower
-    );
-    if (rifle) {
-      // Gameplay shots originate from a concealed palm emitter so no rifle
-      // breaks the supplied turnaround's clean left-arm silhouette.
-      this.muzzle = sphere(0.05, 0xffb0e8, 0xffb0e8);
-      this.muzzle.position.set(0, -1.07, 0.1);
-      this.muzzle.visible = false;
-      lower.add(this.muzzle);
-    }
-    (arm as THREE.Group & { lower: THREE.Group }).lower = lower;
-    return arm;
   }
 
   private boostGlow = 0;
@@ -864,7 +345,7 @@ export class MechaModel {
     }
     const k = v * v; // late-loading, so a tap does not light the whole suit
     // Panel heat is a tint, not a light source. On High every emissive term
-    // is scaled up for bloom, and at full spool that turned all 203 panels
+    // is scaled up for bloom, and at full spool that turned the panels
     // into one glowing blob with no readable form; dividing the gain back out
     // keeps the whole-armour heat exactly as it looked before HDR and leaves
     // the actual glow to the thrusters and dash jets.
@@ -880,10 +361,6 @@ export class MechaModel {
       mat.emissive.copy(base).lerp(_BOOST_HEAT, heat);
       mat.emissiveIntensity = baseI + (1 - baseI) * k;
     }
-    // the ankle flames stretch with the spool so the two read as one system
-    const stretch = 1 + k * 1.6;
-    this.thrusterL.scale.z = stretch;
-    this.thrusterR.scale.z = stretch;
   }
 
   private flickerThrusters(t: number): void {
@@ -897,8 +374,9 @@ export class MechaModel {
     this.flickerThrusters(t);
     if (this.dashJetL.visible) {
       const s = 0.82 + Math.abs(Math.sin(t * 43)) * 0.5;
-      this.dashJetL.scale.set(1, 1, s);
-      this.dashJetR.scale.set(1, 1, 1.32 - (s - 0.82));
+      const stretch = 1 + this.boostGlow * this.boostGlow * 1.6;
+      this.dashJetL.scale.set(1, 1, s * stretch);
+      this.dashJetR.scale.set(1, 1, (1.32 - (s - 0.82)) * stretch);
     }
 
     // decay the one-shot triggers

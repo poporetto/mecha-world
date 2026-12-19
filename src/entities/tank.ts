@@ -7,6 +7,7 @@
 // liability you are glad to have.
 
 import * as THREE from 'three';
+import { batchArmor, shell, barrel, metalSky } from '../render/armor';
 import { World } from '../core/world';
 
 const HULL = 0x4d6472;
@@ -17,11 +18,11 @@ const GLASS = 0x8ef0c8;
 
 function box(w: number, h: number, d: number, color: number, emissive = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    shell(w, h, d),
     new THREE.MeshStandardMaterial({
       color, emissive, emissiveIntensity: emissive ? 1.5 : 0,
       metalness: color === METAL || color === TRACK ? 0.78 : 0.36,
-      roughness: 0.42, flatShading: true,
+      roughness: 0.42, envMap: metalSky(), envMapIntensity: 0.65,
     })
   );
   mesh.castShadow = true;
@@ -77,20 +78,25 @@ export class Tank {
       track.position.set(side * 2.0, 0.9, 0);
       const guard = box(1.1, 0.25, 5.2, HULL);
       guard.position.set(side * 2.0, 1.75, 0);
-      const outerTrack = box(0.12, 1.12, 5.25, METAL);
+      const outerTrack = box(0.12, 1.18, 5.25, TRACK);
       outerTrack.position.set(side * 2.47, 0.9, 0);
       g.add(track, guard, outerTrack);
+      for (const y of [0.244,1.473]) for (let i = 0; i < 15; i++) {
+        const shoe = box(0.297,0.142,0.284,TRACK);
+        shoe.position.set(side*2.465,y,-2.38+i*0.34);
+        g.add(shoe);
+      }
       for (let i = 0; i < 4; i++) {
         const w = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.5, 0.5, 0.5, 8),
+          new THREE.CylinderGeometry(0.5, 0.5, 0.28, 16),
           new THREE.MeshLambertMaterial({ color: METAL })
         );
         w.rotation.z = Math.PI / 2;
-        w.position.set(side * 2.0, 0.75, -1.9 + i * 1.25);
+        w.position.set(side * 2.48, 0.82, -1.9 + i * 1.25);
         g.add(w);
         this.wheels.push(w);
         const hub = box(0.14, 0.24, 0.24, PLATE);
-        hub.position.set(side * 2.29, 0.75, -1.9 + i * 1.25);
+        hub.position.set(side * 2.63, 0.82, -1.9 + i * 1.25);
         g.add(hub);
       }
     }
@@ -123,16 +129,13 @@ export class Tank {
     antenna.position.set(-0.95, 1.8, -0.72);
     this.turret.add(ring, body, turretBrow, mantlet, cupola, vision, toolbox, drum, cheekL, cheekR, antenna);
 
-    this.barrel = box(0.5, 0.5, 4.6, METAL);
+    this.barrel = barrel(0.275, 5.24, METAL);
     this.barrel.position.set(0, 0.65, 3.6);
-    const brake = box(0.72, 0.72, 0.7, TRACK);
-    brake.position.set(0, 0.65, 5.9);
     const barrelSleeve = box(0.72, 0.72, 1.35, PLATE);
     barrelSleeve.position.set(0, 0.65, 2.15);
-    const brakeCut = box(0.3, 0.32, 0.74, METAL);
-    brakeCut.position.set(0, 0.65, 5.92);
-    this.turret.add(this.barrel, barrelSleeve, brake, brakeCut);
-
+    this.turret.add(this.barrel, barrelSleeve);
+    batchArmor(this.turret, [this.barrel]);
+    batchArmor(g, this.wheels);
     g.visible = false;
   }
 

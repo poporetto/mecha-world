@@ -3,6 +3,7 @@
 // destroyed — only spooked.
 
 import * as THREE from 'three';
+import { batchArmor, shell } from '../render/armor';
 import { hash2 } from '../core/noise';
 import { World } from '../core/world';
 import { roadInfo } from '../core/worldgen';
@@ -29,27 +30,36 @@ function makeCar(seed: number): THREE.Group {
   const mat = (c: number, e = 0) =>
     new THREE.MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: e ? 1 : 0 });
   const isTaxi = hash2(seed, 5) < 0.2;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 3.4), mat(isTaxi ? 0xf7c948 : paint));
+  const body = new THREE.Mesh(shell(1.7, 0.55, 3.4), mat(isTaxi ? 0xf7c948 : paint));
   body.position.y = 0.55;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 1.7), mat(0x9ed4f2));
+  const cabin = new THREE.Mesh(shell(1.52, 0.5, 2.22, 1.29, 1.28, -0.084), mat(0x405b77));
   cabin.position.set(0, 1.05, -0.2);
-  const grill = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.25, 0.1), mat(0x23262b));
+  const grill = new THREE.Mesh(shell(1.4, 0.25, 0.1), mat(0x23262b));
   grill.position.set(0, 0.5, 1.72);
-  const lightL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.08), mat(0xfff2b0, 0xfff2b0));
+  const lightL = new THREE.Mesh(shell(0.3, 0.18, 0.08), mat(0xfff2b0, 0xfff2b0));
   lightL.position.set(-0.55, 0.68, 1.72);
   const lightR = lightL.clone();
   lightR.position.x = 0.55;
   g.add(body, cabin, grill, lightL, lightR);
   for (const [wx, wz] of [[-0.85, 1.1], [0.85, 1.1], [-0.85, -1.1], [0.85, -1.1]]) {
-    const wheel = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.55, 0.7), mat(0x1c1e24));
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.303,0.303,0.227,12).rotateZ(Math.PI/2), mat(0x1c1e24));
     wheel.position.set(wx, 0.28, wz);
     g.add(wheel);
   }
+  const roof = new THREE.Mesh(shell(1.336,0.091,1.334), body.material);
+  roof.position.set(0,1.304,-0.284);
+  g.add(roof);
+  for (const side of [-1,1]) {
+    const tail = new THREE.Mesh(shell(0.412,0.133,0.092),mat(0xee2633,0x7a0914));
+    tail.position.set(side*0.52,0.596,-1.687);
+    g.add(tail);
+  }
   if (isTaxi) {
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.4), mat(0xe84040));
+    const sign = new THREE.Mesh(shell(0.5, 0.2, 0.4), mat(0xe84040));
     sign.position.set(0, 1.4, -0.2);
     g.add(sign);
   }
+  batchArmor(g);
   return g;
 }
 
