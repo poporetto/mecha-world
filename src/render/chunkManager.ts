@@ -1,6 +1,7 @@
 // Streams chunk meshes in around the player and rebuilds dirty (damaged) ones.
 
 import * as THREE from 'three';
+import { cityAtlas } from './cityAtlas';
 import { CS } from '../core/worldgen';
 import { World } from '../core/world';
 import { buildChunkGeometry } from './mesher';
@@ -30,32 +31,56 @@ export class ChunkManager {
   private meshes = new Map<string, THREE.Mesh | null>();
   /** 0 by day, 1 at night — drives the window/neon glow in the shader. */
   nightAmount = { value: 0 };
+  private tide = { value: 0 };
   private material = this.makeMaterial();
 
-  // Chunk faces marked aGlow (lit windows, neon, lanterns) emit a warm light
-  // once night falls, so the city switches on instead of going flat dark.
+  // One signed surface code per vertex selects water (-2), glass (-1),
+  // plaster (0), lamps (1), lit glazing (2) or printed light boxes (3).
   private makeMaterial(): THREE.MeshStandardMaterial {
     // Standard lighting gives terrain proper sun-facing highlights and soft
     // shadowed sides. A fairly rough surface preserves the stylised voxel look
     // and avoids turning every city block into polished plastic.
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      map: cityAtlas(),
       roughness: 0.82,
       metalness: 0.04,
     });
     mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTide = this.tide;
       shader.uniforms.uNight = this.nightAmount;
       shader.uniforms.uCityGlow = CITY_GLOW_GAIN;
-      shader.vertexShader = 'attribute float aGlow;\nvarying float vGlow;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\n  vGlow = aGlow;'
-        );
-      shader.fragmentShader = 'uniform float uNight;\nuniform float uCityGlow;\nvarying float vGlow;\n' +
-        shader.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vGlow * uNight * uCityGlow * vec3(1.0, 0.84, 0.52);'
-        );
+      const varyings = 'varying float vGlow; varying vec4 vCity;\n';
+      shader.vertexShader = 'attribute float aGlow;\n' + varyings +
+        shader.vertexShader.replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          vGlow = aGlow;
+          vCity = vec4((modelMatrix * vec4(position, 1.)).xyz, abs(normal.y));
+        `);
+      shader.fragmentShader = 'uniform float uNight, uCityGlow, uTide;\n' + varyings +
+        shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          // Sky bounce on the shaded faces keeps the painted plaster warm.
+          float day = 1.0 - uNight;
+          totalEmissiveRadiance += diffuseColor.rgb * day * (0.14 + 0.22 * (1. - vCity.w));
+          if (vGlow < -1.5) {
+            float swell = sin(vCity.x * 0.23 + sin(vCity.z * 0.45) + uTide * 0.45);
+            float wave = sin(vCity.z * 2.1 + uTide + swell * 1.7) +
+                         sin(vCity.x * 0.82 + vCity.z * 1.6 - uTide * 1.3) + 0.45 * swell;
+            float ripple = smoothstep(-0.5, 0.4, swell + sin(vCity.z * 0.31));
+            totalEmissiveRadiance += day * (mix(vec3(0.,0.025,0.11), vec3(0.,0.17,0.21), ripple)
+              + smoothstep(2.1, 2.25, wave) * vec3(0.44,0.65,0.67));
+          } else if (vGlow < -0.5 || abs(vGlow - 2.) < 0.5) {
+            float reflection = smoothstep(0., 45., vCity.y) * 0.23 +
+              0.15 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
+            totalEmissiveRadiance += day * reflection * vec3(0.3,0.7,1.);
+            if (vGlow > 1.5) totalEmissiveRadiance += uNight * uCityGlow * vec3(1.,0.73,0.34) * sampledDiffuseColor.rgb;
+          } else if (vGlow > 2.5) {
+            totalEmissiveRadiance += diffuseColor.rgb * (0.34 + uNight * 0.55);
+          } else if (vGlow > 0.5) {
+            totalEmissiveRadiance += uNight * uCityGlow * vec3(1.0,0.84,0.52);
+          }
+        `);
     };
     return mat;
   }
@@ -73,6 +98,7 @@ export class ChunkManager {
   }
 
   update(px: number, pz: number): void {
+    this.tide.value = performance.now() * 0.001;
     const pcx = Math.floor(px / CS), pcz = Math.floor(pz / CS);
     // Everything below is on one wall-clock budget rather than a fixed count.
     // Measured on this machine a cold chunk costs 1.4ms to generate and 1.8ms

@@ -12,8 +12,8 @@ const CYCLE = 300; // seconds for a full day
 const RIFT_SKY = new THREE.Color(0x1a0f2b);
 const RIFT_FOG = new THREE.Color(0x3a1f52);
 const _WHITE = new THREE.Color(0xffffff);
-const DAY_SKY = new THREE.Color(0xa5d5f5);
-const DAY_FOG = new THREE.Color(0xc3e4f8);
+const DAY_SKY = new THREE.Color(0x329cde);
+const DAY_FOG = new THREE.Color(0xb9eafb);
 const DUSK_SKY = new THREE.Color(0xf2b48c);
 const DUSK_FOG = new THREE.Color(0xf6cba4);
 const NIGHT_SKY = new THREE.Color(0x101832);
@@ -149,7 +149,35 @@ interface Bird {
 const _sky = new THREE.Color();
 const _fog = new THREE.Color();
 
+// The horizon follows the same day, dusk and rift colours as the fog.
+function paintedSky() {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { sky: { value: _sky }, haze: { value: _fog } },
+    vertexShader: `
+      varying vec3 ray;
+      void main() {
+        ray = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 sky, haze;
+      varying vec3 ray;
+      void main() {
+        vec3 d = normalize(ray);
+        vec3 color = mix(haze, sky, smoothstep(-0.06, 0.64, d.y));
+        gl_FragColor = vec4(color, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 18), material);
+  dome.renderOrder = -10;
+  return dome;
+}
+
 export class Sky {
+  private dome = paintedSky();
   group = new THREE.Group();
   private sun: THREE.Group;
   private fuji: THREE.Group;
@@ -174,7 +202,7 @@ export class Sky {
   private moon: THREE.Group;
   private clouds: Cloud[] = [];
   private birds: Bird[] = [];
-  private birdMat = new THREE.MeshLambertMaterial({ color: 0x2c3038 });
+  private birdMat = new THREE.MeshLambertMaterial({ color: 0xfff8dd });
   private stars!: THREE.Points;
   private starMat!: THREE.PointsMaterial;
   private cloudMat: THREE.MeshBasicMaterial;
@@ -321,6 +349,7 @@ glow(new THREE.MeshBasicMaterial({
   }
 
   constructor() {
+    this.group.add(this.dome);
     this.fuji = this.buildFuji();
     this.group.add(this.fuji);
     this.rift = this.buildRift();
@@ -331,11 +360,11 @@ glow(new THREE.MeshBasicMaterial({
     this.group.add(this.tear);
     this.sun = new THREE.Group();
     const core = new THREE.Mesh(
-      new THREE.CircleGeometry(22, 24),
-      glow(new THREE.MeshBasicMaterial({ color: 0xfff6c8, fog: false }))
+      new THREE.CircleGeometry(30, 48),
+      glow(new THREE.MeshBasicMaterial({ color: 0xffcd31, fog: false }))
     );
     const halo = new THREE.Mesh(
-      new THREE.CircleGeometry(44, 24),
+      new THREE.CircleGeometry(45, 48),
       new THREE.MeshBasicMaterial({ color: 0xfff0b0, fog: false, transparent: true, opacity: 0.28, depthWrite: false })
     );
     halo.position.z = -0.5;
@@ -593,6 +622,7 @@ glow(new THREE.MeshBasicMaterial({
         const wingR = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.7), this.birdMat);
         wingR.geometry.translate(1, 0, 0);
         g.add(body, wingL, wingR);
+        g.scale.setScalar(0.72);
         this.group.add(g);
         this.birds.push({
           group: g, wingL, wingR, center,
@@ -692,6 +722,7 @@ glow(new THREE.MeshBasicMaterial({
     let day = Math.max(0, Math.min(1, elev * 3 + 0.2)); // 0 night .. 1 day
     // the sun stops reaching the ground as the seam takes over
     day *= 1 - corruption * 0.75;
+    this.dome.position.copy(camera.position);
     this.state.sunIntensity = 0.05 + day * 1.3;
     this.state.hemiIntensity = 0.38 + day * 0.9;
 
@@ -791,7 +822,7 @@ glow(new THREE.MeshBasicMaterial({
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       const mat = m.material as THREE.MeshBasicMaterial;
-      mat.color.copy(_fog).lerp(_sky, 0.35);
+      mat.color.copy(_fog).lerp(_WHITE, 0.38 * day);
     });
 
     // A single prevailing wind, slightly off-axis so the drift is not a

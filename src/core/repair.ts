@@ -77,7 +77,7 @@ export class RepairManager {
         }
         if (!isSolid(want) && want !== B.Water) continue;
         this.world.setBlock(wx, y, wz, want);
-        result.dirty.add(this.world.key(site.cx, site.cz));
+        for (const key of this.world.dirtyKeysFor(wx, wz)) result.dirty.add(key);
         result.restored.push({ x: wx, y, z: wz, id: want });
         budget--;
       }

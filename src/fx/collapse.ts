@@ -5,14 +5,8 @@ import * as THREE from 'three';
 import { BLOCK_COLORS } from '../core/blocks';
 import { hash3 } from '../core/noise';
 
-const FACES: { d: [number, number, number]; s: number; v: number[][] }[] = [
-  { d: [1, 0, 0], s: 0.8, v: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
-  { d: [-1, 0, 0], s: 0.8, v: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
-  { d: [0, 1, 0], s: 1.0, v: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
-  { d: [0, -1, 0], s: 0.5, v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
-  { d: [0, 0, 1], s: 0.7, v: [[1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]] },
-  { d: [0, 0, -1], s: 0.7, v: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
-];
+import { FACES } from '../render/mesher';
+import { cityAtlas, faceUV, printed } from '../render/cityAtlas';
 
 const col = new THREE.Color();
 const material = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -48,15 +42,20 @@ export function buildFallingChunk(blocks: [number, number, number, number][], gr
   const normals: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
+  const uvs: number[] = [];
+  const uv = new Uint16Array(8);
   const sampleIds: number[] = [];
 
   for (const [x, y, z, id] of blocks) {
     if (sampleIds.length < 6) sampleIds.push(id);
-    for (const f of FACES) {
+    for (let fi = 0; fi < FACES.length; fi++) {
+      const f = FACES[fi];
       if (inSet.has((x + f.d[0]) + ',' + (y + f.d[1]) + ',' + (z + f.d[2]))) continue;
       const base = positions.length / 3;
-      col.setHex(BLOCK_COLORS[id] ?? 0x999999);
-      const shade = f.s * (0.92 + 0.08 * hash3(x, y, z));
+      faceUV(uv, 0, id, fi, x, y, z);
+      uvs.push(...uv);
+      col.setHex(printed(id) ? 0xffffff : BLOCK_COLORS[id] ?? 0x999999);
+      const shade = f.s * (0.978 + 0.022 * hash3(x, y, z));
       for (const v of f.v) {
         positions.push(x - ox + v[0], y - minY + v[1], z - oz + v[2]);
         normals.push(f.d[0], f.d[1], f.d[2]);
@@ -70,7 +69,9 @@ export function buildFallingChunk(blocks: [number, number, number, number][], gr
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Uint16BufferAttribute(uvs, 2, true));
   geo.setIndex(indices);
+  if (!material.map && typeof document !== 'undefined') material.map = cityAtlas();
 
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.set(ox, minY, oz);

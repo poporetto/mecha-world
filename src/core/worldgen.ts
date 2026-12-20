@@ -79,23 +79,30 @@ interface Landmark {
 
 // Red lattice broadcast tower (Tokyo Tower homage)
 function buildTower(dx: number, dz: number, set: (y: number, id: number) => void) {
-  const HT = 62;
-  for (let y = 1; y <= HT; y++) {
-    const t = y / HT;
-    const w = Math.max(2, Math.round(13 * (1 - t * t)));
-    const ax = Math.abs(dx), az = Math.abs(dz);
-    if (ax <= w && az <= w) {
-      const onRing = ax === w || az === w;
-      const corner = ax === w && az === w;
-      const deckColor = y >= 24 && y <= 30 ? B.White : B.Red;
-      if (onRing && (corner || y % 3 === 0 || mod(dx + dz + y, 4) === 0)) set(y, deckColor);
-      // observation decks (solid)
-      if (y >= 24 && y <= 27 && ax <= w && az <= w) set(y, B.White);
-      if (y >= 45 && y <= 47 && ax <= w && az <= w) set(y, B.Red);
+  const a = Math.abs(dx), b = Math.abs(dz);
+  const span = Math.max(a, b), cross = Math.min(a, b);
+  for (let y = 1; y <= 62; y++) {
+    const w = 2 + Math.round(12 * (1 - y / 62) ** 2);
+    // Paired feet, tapering lattice, and a continuous service core.
+    if (span <= 1) set(y, B.Marine);
+    if (span <= w && span >= w - 1) {
+      // The diagonal braces can move three cells between rows near the
+      // feet. Span that interval so cutting a leg never releases loose dots.
+      const prev = 2 + Math.round(12 * (1 - (y - 1) / 62) ** 2);
+      const tip = Math.round(Math.abs(y % 12 - 6) * w / 6);
+      const last = Math.round(Math.abs((y - 1) % 12 - 6) * prev / 6);
+      const truss = cross >= Math.min(tip, last) && cross <= Math.max(tip, last);
+      if (cross >= w - 2 || y % 6 === 0 || truss) set(y, y >= 37 && y < 42 ? B.White : B.Red);
     }
+    if (y >= 23 && y <= 28 && span <= 9) {
+      set(y, y === 23 || y === 28 ? B.Red : y === 25 || y === 26 ? B.Glass : B.White);
+    }
+    if (y >= 45 && y <= 48 && span <= 5) set(y, y === 47 ? B.WindowLit : B.White);
+    if (y === 62 && span <= 2) set(y, B.White);
   }
-  if (dx === 0 && dz === 0) {
-    for (let y = HT; y <= HT + 12; y++) set(y, y % 2 === 0 ? B.Red : B.White);
+  if (span === 0) {
+    for (let y = 63; y <= 74; y++) set(y, y % 6 < 3 ? B.Red : B.White);
+    set(75, B.LightRed);
   }
 }
 
@@ -221,51 +228,69 @@ function buildCastle(dx: number, dz: number, set: (y: number, id: number) => voi
   if (ax <= 1 && az <= 1) { set(y, B.Gold); set(y + 1, B.Gold); }
 }
 
-// Rainbow Bridge: white double-deck suspension span on twin portal towers,
-// with the coloured lighting strip that gives it its name.
+// Vermilion double-deck suspension span on twin portal towers.
 function buildBayBridge(dx: number, dz: number, set: (y: number, id: number) => void) {
   const ax = Math.abs(dx), az = Math.abs(dz);
-  const TOWER = 11;   // towers stand this far either side of centre
-  const TOP = 30;     // tower height
-  const UPPER = 15;   // expressway deck
-  const LOWER = 10;   // road + rail deck
-
-  // both decks run the full span
-  if (az <= 4) {
-    set(LOWER, B.BridgeDeck);
-    set(UPPER, B.BridgeDeck);
-    if (az === 4) {
-      set(LOWER + 1, B.White);
-      set(UPPER + 1, B.White);
-      // the rainbow strip along the outer edge
-      const band = mod(Math.floor((dx + 90) / 5), 3);
-      set(UPPER + 2, band === 0 ? B.NeonPink : band === 1 ? B.NeonCyan : B.Lantern);
+  const tower = 11, top = 32, deck = 15;
+  if (az > 4) return;
+  set(10, az === 4 ? B.BridgeDeck : B.Steel);
+  set(deck, az === 4 ? B.BridgeDeck : az === 0 && mod(dx, 6) < 3 ? B.LaneEW : B.Road);
+  if (az === 4) {
+    set(11, B.White);
+    set(deck + 1, dx % 6 === 0 ? B.Lantern : B.White);
+    // Fill the rise between samples. Every length of cable remains
+    // attached by a face even where it climbs several blocks in one step.
+    const cable = (n: number) => n <= tower ? Math.round(19 + 13 * (n / tower) ** 2) :
+      Math.max(deck + 1, top - 2 * (n - tower));
+    const tip = cable(ax);
+    const start = ax % 3 === 0 ? deck + 1 : Math.min(tip, cable(ax < tower ? ax - 1 : ax + 1));
+    for (let y = start; y <= tip; y++) set(y, y === tip ? B.BridgeDeck : B.Citrus);
+  }
+  // Open the portals on both decks and taper the piers below the road.
+  if (ax === tower || ax === tower - 1) {
+    if (az >= 3) {
+      for (let y = 1; y <= top + 1; y++) set(y, y < 5 ? B.WallGray : B.BridgeDeck);
+      if (ax === tower && az === 4) set(top + 2, B.LightRed);
+    } else {
+      for (const y of [8, 9, 14, 23, 29, 30, top]) set(y, B.BridgeDeck);
     }
   }
+  if (ax === 24 && az >= 3) for (let y = 1; y < deck; y++) set(y, B.WallGray);
+}
 
-  // portal towers: two legs joined by cross beams above the decks
-  if (ax === TOWER && az <= 4) {
-    for (let y = 1; y <= TOP; y++) set(y, B.White);
+// Offshore silhouettes are part of the voxel world too. Hulls rest at the
+// waterline, so cutting away a cabin or a funnel uses normal debris physics.
+function buildFerry(dx: number, dz: number, set: (y: number, id: number) => void) {
+  const a = Math.abs(dx), b = Math.abs(dz);
+  if (a > 13 || b > 3 || a + b > 14) return;
+  set(1, B.Red); set(2, B.Marine); set(3, B.White);
+  if (b === 3 && a <= 11) set(4, B.Yellow);
+  if (a <= 8 && b <= 2) {
+    set(4, B.White); set(5, dx % 3 ? B.Window : B.White); set(6, B.White);
+    if (dx >= 4) { set(7, B.Glass); set(8, B.White); }
+    if (dx >= -6 && dx <= -4 && b <= 1) {
+      set(7, B.Red); set(8, B.Red); set(9, B.Pole);
+    }
+    if (dx === 6 && !b) { set(9, B.Pole); set(10, B.Lantern); }
   }
-  if (ax === TOWER && az <= 4 && (az === 4 || az === 0)) set(TOP, B.White);
-  if (ax === TOWER) {
-    // cross bracing between the legs
-    if (az <= 4 && (Math.abs(UPPER + 6 - 0) >= 0)) { set(UPPER + 6, B.White); set(TOP - 2, B.White); }
-  }
+}
 
-  // main cables sweeping between the towers and down to the anchorages
-  if (az === 4 && ax <= TOWER) {
-    const t = ax / TOWER;
-    set(Math.round(TOP - (TOP - UPPER - 3) * (1 - t * t)), B.Steel);
+function buildBeacon(dx: number, dz: number, set: (y: number, id: number) => void) {
+  const d = Math.hypot(dx, dz);
+  if (d > 11) return;
+  set(1, B.Sand);
+  if (d > 9) return;
+  set(2, B.Stone); set(3, B.Grass);
+  if (d <= 3) {
+    for (let y = 4; y <= 22; y++) {
+      if (y < 11 || d <= 2.3) set(y, y % 8 < 4 ? B.Red : B.White);
+    }
+    set(23, B.Marine);
+    if (d <= 2.3) {
+      set(24, B.Lantern); set(25, B.Lantern); set(26, B.Red);
+      if (d < 1.5) set(27, B.Red);
+    }
   }
-  // hangers dropping from the cable to the upper deck
-  if (az === 4 && ax < TOWER && mod(dx, 3) === 0) {
-    const t = ax / TOWER;
-    const cable = Math.round(TOP - (TOP - UPPER - 3) * (1 - t * t));
-    for (let y = UPPER + 2; y < cable; y++) set(y, B.Steel);
-  }
-  // piers carrying the deck down to the water
-  if (az <= 3 && mod(dx, 9) === 0) for (let y = 1; y < LOWER; y++) set(y, B.WallGray);
 }
 
 // A pagoda perched on a levelled summit platform, reached by stone steps.
@@ -303,7 +328,7 @@ function buildSummitTemple(dx: number, dz: number, set: (y: number, id: number) 
 }
 
 // Shibuya scramble: a wide crossing with diagonal stripes, ringed by towers
-// wearing floor-to-roof screens and a curved glass department store.
+// with illuminated tenant signs and a curved glass department store.
 function buildShibuya(dx: number, dz: number, set: (y: number, id: number) => void) {
   const ax = Math.abs(dx), az = Math.abs(dz);
 
@@ -315,27 +340,20 @@ function buildShibuya(dx: number, dz: number, set: (y: number, id: number) => vo
     return;
   }
 
-  // ring of screen towers around the junction
-  const block = ax > 12 && az > 12;
-  if (block) {
-    const lx = mod(dx + 100, 11), lz = mod(dz + 100, 11);
-    if (lx < 9 && lz < 9) {
-      const h = 20 + ((Math.abs(dx * 7 + dz * 3) % 5) * 6);
-      const face = lx === 0 || lz === 0 || lx === 8 || lz === 8;
-      for (let y = 1; y <= h; y++) {
-        if (!face) { set(y, B.WallGray); continue; }
-        // giant billboards on the lower storeys, windows above
-        if (y < 14) {
-          const band = Math.floor(y / 4);
-          set(y, band % 3 === 0 ? B.NeonPink : band % 3 === 1 ? B.NeonCyan : B.WindowLit);
-        } else {
-          set(y, y % 4 === 1 ? B.WallGray : B.Window);
-        }
-      }
-      set(h + 1, B.Roof);
-      // rooftop signage catching the light
-      if (lx === 4 && lz === 4) { set(h + 2, B.NeonPink); set(h + 3, B.NeonPink); }
+  // Tenant boards face the crossing from the corners of the four blocks.
+  if (ax >= 14 && ax <= 22 && az >= 14 && az <= 22) {
+    const h = 22 + (dx > 0 ? 10 : 0) + (dz < 0 ? 6 : 0);
+    const face = ax === 14 || ax === 22 || az === 14 || az === 22;
+    const tenant = B.Hotel + (dx > 0 ? 1 : 0) + (dz > 0 ? 2 : 0);
+    for (let y = 1; y <= h; y++) {
+      if (!face) set(y, B.WallGray);
+      else if (ax === 14 && az === 14 && y >= 4 && y <= 9) set(y, tenant);
+      else if (y <= 2) set(y, B.Shop);
+      else if (y === 3) set(y, B.Marine);
+      else set(y, y % 4 === 1 ? B.WallGray : B.Window);
     }
+    set(h + 1, B.Roof);
+    if (ax === 18 && az === 18) { set(h + 2, B.Fan); set(h + 3, B.LightRed); }
   }
 
   // curved glass department store on one corner
@@ -435,48 +453,71 @@ function buildStation(dx: number, dz: number, set: (y: number, id: number) => vo
 export function buildBase(dx: number, dz: number, set: (y: number, id: number) => void) {
   const ax = Math.abs(dx), az = Math.abs(dz);
 
-  // circular landing pad with cross markings and a lit rim
-  const d = Math.sqrt(dx * dx + dz * dz);
+  const d = Math.hypot(dx, dz);
   if (d <= 13) {
-    const ring = d > 11.4;
-    const cross = (ax <= 1 && az <= 9) || (az <= 1 && ax <= 9);
-    const inner = Math.abs(d - 7.5) < 0.7;
-    set(0, ring || cross || inner ? B.RoadLine : B.Plaza);
-    // pad edge lights
-    if (ring && mod(Math.round(Math.atan2(dz, dx) * 8), 3) === 0) set(1, B.Lantern);
+    const cross = (ax <= 1 && az <= 5) || (az <= 1 && ax <= 5);
+    set(0, d > 12 ? B.Red : d > 11 ? B.White : d > 10 ? B.Citrus :
+      cross || Math.abs(d - 7.5) < 0.65 ? B.RoadLine : B.Marine);
+    if (d > 12 && (ax === 0 || az === 0 || ax === 9 && az === 9)) set(1, B.Lantern);
     return;
   }
 
-  // hangar to the north: side walls, roof, and an open bay facing the pad
-  if (dz < -14 && dz > -30 && ax <= 15) {
-    const wall = ax === 15 || dz === -29;
-    const bayMouth = dz === -15 && ax <= 9;
-    if (!bayMouth) {
-      for (let y = 1; y <= 13; y++) {
-        if (wall) set(y, y % 5 === 0 ? B.Steel : B.WallGray);
-        else if (dz === -15) set(y, y > 10 ? B.Steel : B.Air); // lintel over the mouth
+  // Flight depot. The lettering is printed across the blocks of the lintel,
+  // with clear space underneath for the suit to walk into the service bay.
+  if (dz >= -29 && dz <= -15 && ax <= 15) {
+    const rib = mod(dz + 15, 4) === 0;
+    const roof = ax < 9 ? 16 : ax < 13 ? 15 : 14;
+    set(0, ax === 9 || ax === 11 ? B.Yellow : B.Roof);
+    for (let y = 1; y < roof; y++) {
+      if (ax === 15 || dz === -29) {
+        const frame = ax === 15 ? rib : mod(dx, 6) === 0;
+        set(y, y < 3 ? B.Marine : y === 4 ? B.Citrus :
+          !frame && y >= 7 && y <= 11 ? B.Glass : B.WallGray);
       }
-      if (ax <= 15) set(14, B.Roof);
-      if (ax <= 15 && mod(dx, 4) === 0) set(15, B.Steel); // roof ribs
+      if (dz === -15) {
+        if (ax <= 8 && y >= 11) set(y, B.Hangar);
+        else if (ax >= 10 || y >= 11) set(y, ax === 10 || y === 10 ? B.Yellow :
+          ax === 11 || ax === 15 ? B.Red : y < 3 ? B.Marine :
+          y >= 5 && y <= 9 ? B.Glass : B.White);
+      }
     }
-    // service lighting inside the bay
-    if (bayMouth && mod(dx, 4) === 0) set(12, B.Lantern);
+    if ((ax === 8 || ax === 12) && dz !== -15) set(roof - 1, B.Marine);
+    set(roof, dz === -15 ? B.Red : rib ? B.White : B.Aqua);
+    if (ax === 14 && (dz === -15 || dz === -29)) {
+      set(15, B.Red); set(16, B.White); set(17, B.LightRed);
+    }
+    if (ax === 11 && dz <= -18 && dz >= -26 && !rib) set(roof + 1, B.Fan);
+    if (ax <= 8 && dz === -16 && dx % 4 === 0) set(11, B.Lantern);
   }
 
-  // control tower on the east side, glazed cab on top
+  // Air traffic control, with a wraparound observation gallery.
   const tx = dx - 20, tz = dz + 6;
-  if (Math.abs(tx) <= 3 && Math.abs(tz) <= 3) {
-    for (let y = 1; y <= 18; y++) set(y, B.WallGray);
-    for (let y = 19; y <= 22; y++) set(y, B.Glass);
-    set(23, B.Roof);
-    if (tx === 0 && tz === 0) { set(24, B.Pole); set(25, B.LightRed); }
+  const span = Math.max(Math.abs(tx), Math.abs(tz));
+  if (span <= 4) {
+    if (span <= 3) {
+      for (let y = 1; y <= 18; y++) set(y, y < 3 ? B.Marine :
+        y % 8 <= 1 ? B.Red : Math.abs(tx) <= 1 || Math.abs(tz) <= 1 ? B.Glass : B.White);
+    }
+    set(19, B.Red);
+    for (let y = 20; y <= 22; y++) set(y, Math.abs(tx) + Math.abs(tz) === 8 ? B.White : B.Window);
+    set(23, B.White);
+    if (span < 4) set(24, B.Citrus);
+    if (!span) { set(25, B.Pole); set(26, B.LightRed); }
   }
 
-  // fuel drums and crates along the west apron
-  if (dx < -16 && dx > -26 && az < 10) {
-    if (mod(dx, 3) === 0 && mod(dz, 4) === 0) {
-      for (let y = 1; y <= 3; y++) set(y, B.Crate);
-      set(4, B.Steel);
+  // Cargo skids and a pair of planted promenades.
+  if (dx >= -26 && dx <= -18 && az <= 8 && mod(dz, 6) < 4 && mod(dx, 5) < 4) {
+    const high = dx < -22;
+    for (let y = 1; y <= (high ? 5 : 3); y++) set(y, y === 1 ? B.Steel :
+      y === 4 ? B.White : high ? B.CrateB : B.Crate);
+  }
+  if (ax >= 18 && ax <= 28 && (dz < -13 || dz >= 11 && dz <= 26)) {
+    set(0, ax === 18 || ax === 28 ? B.Sidewalk : B.Grass);
+    const row = Math.min(Math.abs(dz + 23), Math.abs(dz + 16), Math.abs(dz - 16), Math.abs(dz - 23));
+    const r2 = (ax - 22) ** 2 + row * row;
+    if (!r2) for (let y = 1; y < 7; y++) set(y, B.Trunk);
+    for (let y = 4; y <= 10; y++) {
+      if (r2 + (y - 7) ** 2 <= 10) set(y, dx < 0 ? B.Sakura : az > 20 ? B.Leaves : B.Lime);
     }
   }
 }
@@ -641,6 +682,9 @@ export const LANDMARKS: Landmark[] = [
   { x: 244, z: -30, r: 17, build: buildTower },
   { x: -272, z: 118, r: 15, build: buildCastle },
   { x: 168, z: 210, r: 16, build: buildSpire },
+  { x: -204, z: 245, r: 12, build: buildBeacon, ground: () => B.Water },
+  { x: -155, z: 236, r: 14, build: buildFerry, ground: () => B.Water },
+  { x: 14, z: 249, r: 14, build: buildFerry, ground: () => B.Water },
   // home base — the suit launches and redeploys from here
   { x: 0, z: 0, r: 30, build: buildBase },
   // civilian shelters, spread across the districts
@@ -790,11 +834,18 @@ interface LotParams {
   wall: number;
   glassy: boolean;
   inset: number;
-  neon: number; // 0 none, else neon block id
+  accent: number;
+  style: number;
+  roof: number;
+  advert: number;
   awning: number; // street-level awning color for low-rise shops
   form: Form;
   /** Extra inset for pencil buildings, which sit on a fraction of the plot. */
   pinch: number;
+}
+
+export function cityStyle(lotX: number, lotZ: number): number {
+  return Math.floor(hash2(lotX * 9, lotZ + 181) * 4);
 }
 
 function lotParams(lotX: number, lotZ: number): LotParams {
@@ -807,7 +858,7 @@ function lotParams(lotX: number, lotZ: number): LotParams {
   switch (zone) {
     case Zone.Core:
       height = 26 + Math.floor(h1 * 30); // downtown towers
-      glassy = h2 < 0.3; // fewer all-glass facades — mostly white towers
+      glassy = h2 < 0.3;
       break;
     case Zone.Midrise:
       height = 10 + Math.floor(h1 * 16);
@@ -824,19 +875,23 @@ function lotParams(lotX: number, lotZ: number): LotParams {
     default:
       height = 4 + Math.floor(h1 * 7); // low-rise sprawl
   }
-  // mostly white towers with the occasional warm or blush facade
-  const walls = [B.WallGray, B.WallGray, B.White, B.WallTan, B.WallGray, B.WallBrick];
-  let wall = glassy ? B.Window : walls[Math.floor(h2 * 6) % 6];
-  if (zone === Zone.Residential) wall = h2 < 0.5 ? B.WallTan : B.WallBrick;
-  if (zone === Zone.Industrial) wall = h2 < 0.6 ? B.Steel : B.WallGray;
-  // sheds fill their plot; towers step back off the pavement
+  const walls = [B.WallGray, B.WallTan, B.WallBrick, B.Mint, B.Lilac, B.Rose, B.White, B.Aqua];
+  const accents = [B.Red, B.Citrus, B.Marine, B.Marine, B.NeonPink, B.Red, B.Aqua, B.Marine];
+  const swatch = Math.floor(hash2(lotX + 73, lotZ - 12) * walls.length);
+  const wall = zone === Zone.Industrial ? B.Steel : walls[swatch];
+  const accent = accents[swatch];
   const inset = zone === Zone.Industrial ? 0 : Math.floor(hash2(lotX + 17, lotZ - 61) * 3);
-  let neon = 0;
-  if ((zone === Zone.Core || zone === Zone.Midrise) && h2 > 0.2) {
-    neon = h1 > 0.5 ? B.NeonPink : B.NeonCyan;
+  const style = cityStyle(lotX, lotZ);
+  const roof = hash2(lotX + 5, lotZ - 9);
+  // Stagger neighbouring tenants so adjacent rooftops carry different names.
+  let advert = B.Realty + mod(lotX + 2 * lotZ + Math.floor(hash2(Math.floor(lotX / 4), Math.floor(lotZ / 4)) * 2), 4);
+  // Reserve a complete panel, including on the borders of landmark plazas.
+  for (let i = -4; i <= 4; i++) {
+    const x = lotX * CELL + 15 + (style % 2 ? 0 : i);
+    const z = lotZ * CELL + 15 + (style % 2 ? i : 0);
+    if (columnInfo(x, z).kind !== ColKind.Lot) { advert = 0; break; }
   }
-  const awnings = [B.Red, B.Yellow, B.NeonCyan, B.NeonPink];
-  const awning = awnings[Math.floor(hash2(lotX - 7, lotZ + 13) * 4) % 4];
+  const awning = swatch % 2 ? B.Shade : B.Awning;
 
   const f = hash2(lotX * 5 - 23, lotZ * 3 + 61);
   let form: Form;
@@ -852,7 +907,7 @@ function lotParams(lotX: number, lotZ: number): LotParams {
   // pencil buildings squeeze onto a sliver of the plot, as they do in Tokyo
   // wherever a lot was subdivided down to almost nothing
   const pinch = form === Form.Pencil ? 3 + Math.floor(hash2(lotX + 3, lotZ - 8) * 3) : 0;
-  return { zone, height, wall, glassy, inset, neon, awning, form, pinch };
+  return { zone, height, wall, glassy, inset, accent, style, roof, advert, awning, form, pinch };
 }
 
 /**
@@ -870,7 +925,10 @@ function isPoleAnchor(x: number, z: number): boolean {
 function isTreeAnchor(x: number, z: number): boolean {
   const info = columnInfo(x, z);
   if (info.kind === ColKind.Park) return hash2(x + 1000, z - 2000) < 0.035;
-  if (info.kind === ColKind.Sidewalk) return hash2(x + 1000, z - 2000) < 0.012;
+  if (info.kind === ColKind.Sidewalk) {
+    const u = mod(x, CELL), v = mod(z, CELL);
+    return (u === 25 && v === 14 || v === 25 && u === 18) && hash2(x, z) < 0.76;
+  }
   if (info.kind === ColKind.Landmark && info.lm === LANDMARKS[2]) {
     return Math.abs(z - info.lm.z) > 2 && hash2(x + 1000, z - 2000) < 0.03;
   }
@@ -878,7 +936,7 @@ function isTreeAnchor(x: number, z: number): boolean {
 }
 
 function treeHeight(x: number, z: number): number {
-  return 4 + Math.floor(hash2(x - 555, z + 777) * 3);
+  return 5 + Math.floor(hash2(x - 555, z + 777) * 3);
 }
 
 // Some park/riverbank trees bloom as cherry blossom instead of green.
@@ -894,6 +952,7 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
     if (y >= 0 && y < H) data[(y * CS + lz) * CS + lx] = id;
   };
 
+  const lots = new Map<string, LotParams>();
   for (let lz = 0; lz < CS; lz++) {
     for (let lx = 0; lx < CS; lx++) {
       const x = cx * CS + lx;
@@ -1004,17 +1063,26 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
             // gantry cranes straddling the quay near the piers
             if (onPier && fromShore >= 6 && fromShore <= 8) {
               if (pierSlot === 0 || pierSlot === 8) {
-                for (let y = 1; y <= 18; y++) setY(y, B.Steel);
+                for (let y = 1; y <= 18; y++) setY(y, y % 6 === 0 ? B.White : B.Citrus);
               }
-              if (fromShore === 7) setY(19, B.Steel);
+              if (fromShore === 7) setY(19, B.Yellow);
+              if (pierSlot <= 2 && fromShore === 7) { setY(20, B.Glass); setY(21, B.Red); }
+              if (pierSlot === 4 && fromShore === 7) {
+                for (let y = 11; y < 19; y++) setY(y, B.Pole);
+                setY(10, B.Yellow);
+              }
             }
             // warehouses set back from the water
             if (fromShore > 14) {
               const wx = Math.floor(x / 22), wz = Math.floor(z / 14);
               if (mod(x, 22) < 18 && mod(z, 14) < 10 && hash2(wx + 11, wz - 4) < 0.55) {
                 const perim = mod(x, 22) === 0 || mod(x, 22) === 17 || mod(z, 14) === 0 || mod(z, 14) === 9;
-                for (let y = 1; y <= 7; y++) setY(y, perim ? B.WallGray : B.WallTan);
-                setY(8, B.Roof);
+                for (let y = 1; y <= 7; y++) {
+                  const door = mod(z, 14) === 9 && Math.abs(mod(x, 22) - 9) <= 4;
+                  setY(y, !perim ? B.WallTan : y === 6 ? B.Glass : door && y < 5 ? B.Shutter :
+                    y === 1 ? B.Marine : B.WallGray);
+                }
+                setY(8, wx % 2 ? B.RoofTile : B.RoofTileB);
               }
             }
           }
@@ -1028,10 +1096,10 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
           const ns = lxm < ROAD_W, ew = lzm < ROAD_W;
           let id: number = B.Road;
           if (ns && !ew) {
-            if (lxm === 2 && mod(z, 6) < 3) id = B.RoadLine; // lane dashes
+            if (lxm === 2 && mod(z, 6) < 3) id = B.LaneNS; // lane dashes
             if ((lzm >= 6 && lzm <= 7) || lzm >= CELL - 2) id = mod(x, 2) === 0 ? B.RoadLine : B.Road; // crosswalk
           } else if (ew && !ns) {
-            if (lzm === 2 && mod(x, 6) < 3) id = B.RoadLine;
+            if (lzm === 2 && mod(x, 6) < 3) id = B.LaneEW;
             if ((lxm >= 6 && lxm <= 7) || lxm >= CELL - 2) id = mod(z, 2) === 0 ? B.RoadLine : B.Road;
           }
           setY(0, id);
@@ -1091,7 +1159,7 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
             if (f < 0.02) {
               // vending machine bank, glowing at night
               setY(1, f < 0.01 ? B.Red : B.NeonCyan);
-              setY(2, B.WindowLit);
+              setY(2, B.Vending);
             } else if (f < 0.032) {
               setY(1, B.Wood);          // bench
             } else if (f < 0.038) {
@@ -1164,12 +1232,17 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
           setY(0, onPath ? B.Sand : B.Grass);
           if (!onPath) {
             const fh = hash2(x + 9, z + 9);
-            if (fh < 0.05) setY(1, fh < 0.025 ? B.Flower : B.Yellow); // flower bushes
+            if (fh < 0.05) setY(1, B.Flower); // flower bushes
           }
           break;
         }
         case ColKind.Lot: {
-          const p = lotParams(info.lotX!, info.lotZ!);
+          const key = info.lotX + ',' + info.lotZ;
+          let p = lots.get(key);
+          if (!p) {
+            p = lotParams(info.lotX!, info.lotZ!);
+            lots.set(key, p);
+          }
           const lxm = mod(x, CELL), lzm = mod(z, CELL);
           const lo = ROAD_W + 1 + p.inset + p.pinch, hi = CELL - 2 - p.inset - p.pinch;
 
@@ -1281,11 +1354,12 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
             if (!inHouse) break;
             const storeys = hp < 0.22 ? 3 : 2;
             const wallY = 1 + storeys * 3;      // 7 or 10 blocks of wall
-            const houseWall = hp < 0.5 ? B.WallGray : B.WallTan;
+            const houseWall = hp < 0.23 ? B.WallGray : hp < 0.44 ? B.Mint : hp < 0.62 ? B.Rose : B.WallTan;
             for (let y = 1; y < wallY; y++) {
               // a window on each storey, and a door on the gate side
               const storeyRow = (y - 1) % 3;
               const isWin = storeyRow === 1 && mod(ix + iz, 2) === 0;
+              if (iz === b && ix === Math.floor(half / 2) && y <= 2) { setY(y, B.Wood); continue; }
               setY(y, isWin ? (hash3(x, y, z) < 0.35 ? B.WindowLit : B.Window) : houseWall);
             }
             // Gable roof: ridge runs along one axis and the tile steps down to
@@ -1296,9 +1370,12 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
             const acrossSpan = half - 1 - b * 2;
             const mid = acrossSpan / 2;
             const rise = Math.max(0, Math.round(mid - Math.abs(acrossPos - mid)));
-            for (let y = wallY; y <= wallY + rise; y++) setY(y, tile);
-            // eaves overhang by a block on the low sides
-            if (rise === 0) setY(wallY, tile);
+            for (let y = wallY; y < wallY + rise; y++) setY(y, houseWall);
+            setY(wallY + rise, tile);
+            if (hp < 0.28 && ix === b + 1 && iz === b + 1) {
+              setY(wallY + rise + 1, B.WallBrick);
+              setY(wallY + rise + 2, B.White);
+            }
             break;
           }
 
@@ -1343,133 +1420,30 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
             break;
           }
 
-          if (lxm >= lo && lxm <= hi && lzm >= lo && lzm <= hi) {
-            setY(0, B.Plaza);
-            // Silhouette by archetype rather than one rule for everything.
-            // Stepped towers set back twice on the way up, crowns carry a
-            // narrow mast section, slabs go straight up.
-            const inner = lxm >= lo + 2 && lxm <= hi - 2 && lzm >= lo + 2 && lzm <= hi - 2;
-            const inner2 = lxm >= lo + 4 && lxm <= hi - 4 && lzm >= lo + 4 && lzm <= hi - 4;
-            let topY = p.height;
-            if (p.form === Form.Stepped && p.height >= 22) {
-              const t1 = Math.floor(p.height * 0.55), t2 = Math.floor(p.height * 0.80);
-              topY = inner2 ? p.height : inner ? t2 : t1;
-            } else if (p.form === Form.Crown && p.height >= 26) {
-              // a slender crown block continues well above the main mass
-              topY = inner2 ? Math.floor(p.height * 1.22) : Math.floor(p.height * 0.78);
-            } else if (p.form === Form.Pencil) {
-              topY = p.height; // already narrow; goes straight up
-            }
-            // which ring of the footprint is the facade at this height
-            const step1 = Math.floor(p.height * 0.55), step2 = Math.floor(p.height * 0.80);
-            for (let y = 1; y < topY; y++) {
-              let ring = 0;
-              if (p.form === Form.Stepped && p.height >= 22) {
-                ring = y > step2 ? 4 : y > step1 ? 2 : 0;
-              } else if (p.form === Form.Crown && p.height >= 26) {
-                ring = y > Math.floor(p.height * 0.78) ? 4 : 0;
-              }
-              const perim = ring === 4
-                ? lxm === lo + 4 || lxm === hi - 4 || lzm === lo + 4 || lzm === hi - 4
-                : ring === 2
-                ? lxm === lo + 2 || lxm === hi - 2 || lzm === lo + 2 || lzm === hi - 2
-                : lxm === lo || lxm === hi || lzm === lo || lzm === hi;
-              let id: number = p.wall;
-              if (perim) {
-                if (p.glassy) {
-                  id = y % 5 === 1 || mod(lxm + lzm, 5) === 0 ? B.WallGray : (hash3(x, y, z) < 0.22 ? B.WindowLit : B.Window);
-                } else {
-                  const isWindow = y % 4 !== 1 && mod(lxm + lzm, 3) !== 0;
-                  id = isWindow ? (hash3(x, y, z) < 0.3 ? B.WindowLit : B.Window) : p.wall;
-                }
-                // colorful shop awnings above the ground floor of low-rises
-                if (p.height < 14 && y === 2) id = p.awning;
-                // corner pilasters read as structure and stop the facade
-                // dissolving into pure window from a distance
-                const cornerX = lxm === lo || lxm === hi, cornerZ = lzm === lo || lzm === hi;
-                if (cornerX && cornerZ) id = p.wall;
-                // ground floor is glazed shopfront with a solid entrance bay
-                if (y === 1) {
-                  const doorway = mod(lxm + lzm, 7) === 3;
-                  id = doorway ? B.WallGray : (hash2(x, z) < 0.45 ? B.WindowLit : B.Glass);
-                }
-                // balcony rails every third storey on housing blocks
-                if ((p.zone === Zone.Residential || p.zone === Zone.Lowrise)
-                    && y > 2 && mod(y, 3) === 0 && !(cornerX && cornerZ)) {
-                  id = B.Stone;
-                }
-                // vertical neon sign running the height of a corner
-                if (p.form === Form.Signage && cornerX && cornerZ
-                    && lxm === lo && lzm === lo && y > 2 && y < p.height - 1) {
-                  id = mod(y, 6) < 3 ? B.NeonPink : B.NeonCyan;
-                }
-              }
-              setY(y, id);
-            }
-            {
-              const perimTop = lxm === lo || lxm === hi || lzm === lo || lzm === hi;
-              setY(topY, perimTop && p.neon ? p.neon : B.Roof);
-            }
-            // Rooftops matter more here than in most games because the
-            // player flies: this is the surface they spend the fight looking
-            // down at, so it gets water tanks, plant rooms, helipads and
-            // masts rather than a flat lid.
-            if (topY === p.height) {
-              const rh = hash3(x, p.height, z);
-              const cxm = Math.abs(lxm - (lo + hi) / 2), czm = Math.abs(lzm - (lo + hi) / 2);
-              const midRoof = cxm <= 2.5 && czm <= 2.5;
-              // helipad on the tallest towers: a pale disc with a marking
-              const heli = p.height >= 34 && hash2(info.lotX! + 5, info.lotZ! - 9) < 0.3;
-              if (heli && cxm <= 4 && czm <= 4) {
-                const ring = cxm >= 3.5 || czm >= 3.5;
-                setY(p.height, ring ? B.Yellow : B.Plaza);
-                if (cxm <= 2 && (Math.abs(cxm - 2) < 0.6 || czm <= 0.6)) setY(p.height, B.White);
-              } else if (midRoof && p.height >= 12
-                         && hash2(info.lotX! - 3, info.lotZ! + 11) < 0.45) {
-                // water tank up on short legs, the classic Tokyo roofline
-                const legs = cxm >= 1.5 || czm >= 1.5;
-                setY(p.height + 1, legs ? B.Steel : B.Air);
-                for (let yy = 2; yy <= 4; yy++) setY(p.height + yy, B.Steel);
-                setY(p.height + 5, B.Roof);
-              } else {
-                if (rh < 0.07) setY(p.height + 1, B.Roof);       // vents
-                if (rh < 0.03) setY(p.height + 2, B.WallGray);   // AC plant
-                if (rh < 0.008) setY(p.height + 3, B.Steel);
-              }
-              // aerial masts, mostly downtown
-              if (rh > 0.994 && p.height >= 18) {
-                for (let yy = 1; yy <= 5; yy++) setY(p.height + yy, B.Pole);
-                setY(p.height + 6, B.LightRed);
-              }
-              // parapet around the edge so roofs have a lip, not a cliff
-              const perimTop2 = lxm === lo || lxm === hi || lzm === lo || lzm === hi;
-              if (perimTop2 && !p.neon && p.height >= 8) setY(p.height + 1, B.Roof);
-            }
-          } else {
-            setY(0, B.Sidewalk);
-          }
+          buildCityColumn(x, z, lxm - 15, lzm - 15, hi - 15, p, setY);
           break;
         }
       }
+    }
+  }
 
-      // trees: check 5x5 neighborhood for anchors whose canopy reaches us
-      for (let az = z - 2; az <= z + 2; az++) {
-        for (let ax = x - 2; ax <= x + 2; ax++) {
-          if (!isTreeAnchor(ax, az)) continue;
-          const th = treeHeight(ax, az);
-          const sakura = isSakura(ax, az);
-          const trunkId = sakura ? B.SakuraTrunk : B.Trunk;
-          const leafId = sakura ? B.Sakura : B.Leaves;
-          const dx = Math.abs(x - ax), dz2 = Math.abs(z - az);
-          if (dx === 0 && dz2 === 0) {
-            for (let y = 1; y < th; y++) setY(y, trunkId);
+  // Visit each tree once per chunk. The extra ring lets a crown grow
+  // through a seam even when the trunk is in an unloaded neighbour.
+  const ox = cx * CS, oz = cz * CS;
+  for (let z = oz - 2; z < oz + CS + 2; z++) {
+    for (let x = ox - 2; x < ox + CS + 2; x++) {
+      if (!isTreeAnchor(x, z)) continue;
+      const h = treeHeight(x, z);
+      const bloom = isSakura(x, z);
+      const leaf = bloom ? B.Sakura : hash2(z, x) < 0.45 ? B.Lime : B.Leaves;
+      for (let lz = Math.max(0, z - oz - 2); lz <= Math.min(CS - 1, z - oz + 2); lz++) {
+        for (let lx = Math.max(0, x - ox - 2); lx <= Math.min(CS - 1, x - ox + 2); lx++) {
+          const d2 = (lx + ox - x) ** 2 + (lz + oz - z) ** 2;
+          if (d2 === 0) for (let y = 1; y < h; y++) set(lx, y, lz, bloom ? B.SakuraTrunk : B.Trunk);
+          for (let y = h - 2; y <= h + 2; y++) {
+            const i = (y * CS + lz) * CS + lx;
+            if (d2 + (h - y) ** 2 <= 6 && data[i] === B.Air) data[i] = leaf;
           }
-          if (!(dx === 2 && dz2 === 2)) {
-            for (let y = th - 1; y <= th + 1; y++) {
-              if (data[(Math.min(y, H - 1) * CS + lz) * CS + lx] === B.Air) setY(y, leafId);
-            }
-          }
-          if (dx <= 1 && dz2 <= 1 && !(dx === 1 && dz2 === 1)) setY(th + 2, leafId);
         }
       }
     }
@@ -1500,4 +1474,112 @@ export function roadInfo(x: number, z: number): 0 | 1 | 2 | 3 {
   const ewRoad = mod(z, CELL) < ROAD_W;
   if (nsRoad && ewRoad) return 3;
   return nsRoad ? 1 : 2;
+}
+
+// All ornament lives in the same grid as the structure. Local coordinates
+// are relative to the lot centre, including on plots cut by a landmark.
+function buildCityColumn(x: number, z: number, u: number, v: number, radius: number,
+                         p: LotParams, set: (y: number, id: number) => void) {
+  const a = Math.abs(u), b = Math.abs(v);
+  const span = Math.max(a, b), along = Math.min(a, b);
+  const { height, wall, style, accent } = p;
+  const stepped = p.form === Form.Stepped && height >= 22;
+  const crown = p.form === Form.Crown && height >= 26;
+  const low = stepped ? Math.floor(height * 0.55) : crown ? Math.floor(height * 0.78) : height;
+  const mid = stepped ? Math.floor(height * 0.8) : low;
+  const peak = crown ? Math.floor(height * 1.22) : height;
+  const cap = stepped || crown ? radius - 4 : radius;
+  const chamfer = style === 1 && radius >= 6;
+  const ring = chamfer && span === along ? span + 1 : span;
+  set(0, span <= radius ? B.Plaza : B.Sidewalk);
+
+  // Projecting striped canopies and balcony lips are keyed to the same
+  // floor heights as the glazing, and never extend into a traffic lane.
+  if (ring > radius) {
+    if (span === radius + 1 && along < radius && (radius >= 5 || a < b) &&
+        columnInfo(x - (a > b ? Math.sign(u) : 0), z - (a < b ? Math.sign(v) : 0)).kind === ColKind.Lot) {
+      set(3, p.awning);
+      // Tenant light boxes attached to the first two storeys. Stop short
+      // of the first setback, including on the narrowest office towers.
+      if (low > 10 && v === radius + 1 && u === 1 - radius && style !== 2) {
+        for (let y = 4; y <= 9; y++) set(y, B.Hotel + mod(Math.floor(x / CELL) + 3 * Math.floor(z / CELL), 4));
+      }
+      if (style === 2 && radius >= 5 && a < b) {
+        for (let y = 7; y < low; y += 4) set(y, B.White);
+      }
+    }
+    return;
+  }
+
+  // A landmark can slice a lot in half. Give the newly exposed wall the
+  // same windows as the planned elevation instead of a blind concrete slab.
+  const cutX = columnInfo(x - 1, z).kind !== ColKind.Lot || columnInfo(x + 1, z).kind !== ColKind.Lot;
+  const cutZ = columnInfo(x, z - 1).kind !== ColKind.Lot || columnInfo(x, z + 1).kind !== ColKind.Lot;
+  const top = ring > radius - 2 ? low : ring > cap ? mid : peak;
+  for (let y = 1; y < top; y++) {
+    const width = y <= low ? radius : y <= mid ? radius - 2 : cap;
+    const edge = ring === width || cutX || cutZ;
+    if (!edge) {
+      set(y, y % 4 === 0 ? B.Roof : wall);
+      continue;
+    }
+    const bay = cutX ? b : cutZ ? a : along;
+    const corner = bay === width || (chamfer && bay === width - 1);
+    let id = wall;
+    if (y <= 2) {
+      if (!corner) id = bay === 0 ? B.Shutter : y === 1 ? B.Shop : B.Glass;
+    } else if (y === 3 || y === top - 1 && height >= 8) {
+      id = accent;
+    } else if (corner) {
+      id = style === 3 ? accent : B.White;
+    } else {
+      const row = y % 4;
+      const pillar = !p.glassy && (style === 0 ? bay % 3 === 2 :
+        style === 1 ? bay % 5 === 3 : style === 2 ? bay % 4 === 2 : bay % 3 === 0);
+      if (!pillar && row !== 3 && (row !== 0 || p.glassy || style === 3)) {
+        const lit = hash3(Math.floor(x / 2), Math.floor(y / 4), Math.floor(z / 2)) < 0.27;
+        id = lit ? B.WindowLit : p.glassy ? B.Glass : B.Window;
+      } else if (row === 3 && style === 1) id = B.White;
+    }
+    set(y, id);
+  }
+  const rim = ring === (top === peak ? cap : top === mid && mid !== low ? radius - 2 : radius);
+  set(top, rim ? B.White : B.Roof);
+  if (top < peak) {
+    if (rim && along < span - 1 && style === 0) set(top + 1, B.Leaves);
+    return;
+  }
+
+  // A different roof plan per building. Sign panels are five cells high,
+  // with their first row aligned to a multiple of five for the atlas UVs.
+  if (p.advert && cap >= 5 && (p.form === Form.Signage || p.roof < 0.40)) {
+    const across = style % 2 === 0 ? u : v;
+    const depth = style % 2 === 0 ? v : u;
+    const base = Math.ceil((peak + 1) / 5) * 5;
+    if (depth === 0 && Math.abs(across) <= 4) {
+      for (let y = peak + 1; y < base; y++) {
+        if (Math.abs(across) === 3 || y === base - 1) set(y, B.Steel);
+      }
+      for (let y = base; y < base + 5; y++) set(y, p.advert);
+      if (Math.abs(across) === 4) set(base + 5, B.LightRed);
+    } else if (depth === -3 && Math.abs(across) <= 2) set(peak + 1, B.Fan);
+  } else if (cap >= 5 && peak >= 22 && p.roof > 0.72) {
+    const d = Math.hypot(a, b);
+    if (d <= 4.5) set(peak, d > 3.6 ? B.Yellow : a <= 2 && b <= 2 && (a === 2 || !b) ? B.White : B.Marine);
+  } else if (p.roof < 0.64 && cap >= 3) {
+    // Enamel water tank on a steel cradle.
+    if (a === 1 && b === 1) set(peak + 1, B.Steel);
+    if (a * a + b * b <= 5) {
+      for (let i = 2; i <= 5; i++) set(peak + i, i === 3 ? accent : B.White);
+      if (a <= 1 && b <= 1) set(peak + 6, accent);
+    }
+  } else {
+    if (a <= 1 && b <= 1) {
+      set(peak + 1, B.WallGray); set(peak + 2, B.Fan);
+    }
+    if (peak >= 16 && !span) {
+      for (let i = 3; i <= 8; i++) set(peak + i, i % 4 < 2 ? B.White : B.Red);
+      set(peak + 9, B.LightRed);
+    }
+  }
 }

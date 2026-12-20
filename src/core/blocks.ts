@@ -47,57 +47,108 @@ export const enum B {
   RoofTileB = 43,  // the browner tile you get on every third house
   BlockWall = 44,  // the low concrete-block wall around every garden
   Tarmac = 45,     // playground safety surface
+  Mint = 46,
+  Lilac = 47,
+  Rose = 48,
+  Aqua = 49,
+  Marine = 50,
+  Citrus = 51,
+  Lime = 52,
+  Shop = 53,
+  Awning = 54,
+  Shade = 55,
+  Fan = 56,
+  Shutter = 57,
+  Vending = 58,
+  LaneNS = 59,
+  LaneEW = 60,
+  Hangar = 61,
+  Realty = 62,
+  Electronics = 63,
+  Bank = 64,
+  Pharmacy = 65,
+  Hotel = 66,
+  Karaoke = 67,
+  Dentist = 68,
+  Izakaya = 69,
 }
 
 export const BLOCK_COLORS: number[] = [];
-// Cinematic anime-city palette. Strong value separation keeps roads, parks,
-// water and architecture readable from the chase camera while the warm/cool
-// shifts stop the voxel landscape looking like one uniformly pastel mass.
-BLOCK_COLORS[B.Road] = 0x555c69;
-BLOCK_COLORS[B.Sidewalk] = 0xc8cbd1;
-BLOCK_COLORS[B.Grass] = 0x5f9a63;
-BLOCK_COLORS[B.Water] = 0x4389b5;
-BLOCK_COLORS[B.Dirt] = 0x9b7455;
-BLOCK_COLORS[B.WallGray] = 0xdfe2e7;
-BLOCK_COLORS[B.WallTan] = 0xe8ddc8;
-BLOCK_COLORS[B.WallBrick] = 0xc88f82;
-BLOCK_COLORS[B.Window] = 0x7195ad;
-BLOCK_COLORS[B.WindowLit] = 0xfff0c6;
-BLOCK_COLORS[B.Glass] = 0x8bb9ce;
-BLOCK_COLORS[B.Roof] = 0x9ca5b2;
-BLOCK_COLORS[B.Trunk] = 0x79543f;
-BLOCK_COLORS[B.Leaves] = 0x477f52;
-BLOCK_COLORS[B.Red] = 0xd65348; // tower red
+// Warm plaster, candy enamel and cool shadows. Also used by detached debris.
+BLOCK_COLORS[B.Road] = 0x626780;
+BLOCK_COLORS[B.Sidewalk] = 0xf3e5ce;
+BLOCK_COLORS[B.Grass] = 0xa1da60;
+BLOCK_COLORS[B.Water] = 0x099fd1;
+BLOCK_COLORS[B.Dirt] = 0xc48c63;
+BLOCK_COLORS[B.WallGray] = 0xfff6e6;
+BLOCK_COLORS[B.WallTan] = 0xffda92;
+BLOCK_COLORS[B.WallBrick] = 0xff9b89;
+BLOCK_COLORS[B.Window] = 0x618cb4;
+BLOCK_COLORS[B.WindowLit] = 0x8bc4dc;
+BLOCK_COLORS[B.Glass] = 0x56c9eb;
+BLOCK_COLORS[B.Roof] = 0xbdc4d6;
+BLOCK_COLORS[B.Trunk] = 0xa46b46;
+BLOCK_COLORS[B.Leaves] = 0x3cba73;
+BLOCK_COLORS[B.Red] = 0xff4a43; // tower red
 BLOCK_COLORS[B.White] = 0xffffff;
-BLOCK_COLORS[B.NeonPink] = 0xf6b1d5;
-BLOCK_COLORS[B.NeonCyan] = 0xa9ece6;
-BLOCK_COLORS[B.Sand] = 0xd8c792;
-BLOCK_COLORS[B.Plaza] = 0xcfd3d9;
+BLOCK_COLORS[B.NeonPink] = 0xff799b;
+BLOCK_COLORS[B.NeonCyan] = 0x40ece3;
+BLOCK_COLORS[B.Sand] = 0xffdf91;
+BLOCK_COLORS[B.Plaza] = 0xefe5de;
 BLOCK_COLORS[B.RoadLine] = 0xfafafd;
-BLOCK_COLORS[B.Yellow] = 0xf8dfa2;
+BLOCK_COLORS[B.Yellow] = 0xffcd39;
 BLOCK_COLORS[B.Flower] = 0xf8bcd8;
-BLOCK_COLORS[B.Sakura] = 0xf7c4dd; // cherry blossom
+BLOCK_COLORS[B.Sakura] = 0xff9ec8; // cherry blossom
 BLOCK_COLORS[B.SakuraTrunk] = 0x9c7d78;
 BLOCK_COLORS[B.Wood] = 0xd8b892;
-BLOCK_COLORS[B.TempleRoof] = 0xd98a72; // terracotta tile
+BLOCK_COLORS[B.TempleRoof] = 0xff684a; // terracotta tile
 BLOCK_COLORS[B.Gold] = 0xf3cf7a;
-BLOCK_COLORS[B.BridgeDeck] = 0xe08a7a; // vermilion bridge
+BLOCK_COLORS[B.BridgeDeck] = 0xfa493d; // vermilion bridge
 BLOCK_COLORS[B.Lantern] = 0xffd9a8;
 BLOCK_COLORS[B.LightRed] = 0xff5a52;
 BLOCK_COLORS[B.LightAmber] = 0xffc44f;
 BLOCK_COLORS[B.LightGreen] = 0x5ce67a;
 BLOCK_COLORS[B.Pole] = 0x5b6070;
-BLOCK_COLORS[B.Stone] = 0x6f7881;   // mountain rock
+BLOCK_COLORS[B.Stone] = 0x978b92;   // mountain rock
 BLOCK_COLORS[B.Snow] = 0xfaFdff;    // summit snow
 BLOCK_COLORS[B.Deck] = 0xc4a882;    // timber pier decking
-BLOCK_COLORS[B.Crate] = 0xe08a6a;   // shipping containers
-BLOCK_COLORS[B.CrateB] = 0x6fa8d0;
-BLOCK_COLORS[B.Steel] = 0x7f8996;   // cranes and gantries
+BLOCK_COLORS[B.Crate] = 0xff6842;   // shipping containers
+BLOCK_COLORS[B.CrateB] = 0x30b3dc;
+BLOCK_COLORS[B.Steel] = 0x7387a0;   // cranes and gantries
 BLOCK_COLORS[B.Puddle] = 0x397ea8; // shallow water left by the aqua blaster
-BLOCK_COLORS[B.RoofTile] = 0x53677d;  // slate-blue kawara
-BLOCK_COLORS[B.RoofTileB] = 0x8b6658; // warm brown kawara
+BLOCK_COLORS[B.RoofTile] = 0x4581b4;  // slate-blue kawara
+BLOCK_COLORS[B.RoofTileB] = 0xe45850; // warm brown kawara
 BLOCK_COLORS[B.BlockWall] = 0xdcd8cf; // pale cast concrete
-BLOCK_COLORS[B.Tarmac] = 0xc9bfae;    // compacted playground dirt
+BLOCK_COLORS[B.Tarmac] = 0xefbb91;    // compacted playground dirt
+
+BLOCK_COLORS[B.Mint] = 0x85ebc8;
+BLOCK_COLORS[B.Lilac] = 0xc7b6ff;
+BLOCK_COLORS[B.Rose] = 0xffafd0;
+BLOCK_COLORS[B.Aqua] = 0x71ddf2;
+BLOCK_COLORS[B.Marine] = 0x1679ac;
+BLOCK_COLORS[B.Citrus] = 0xff8e27;
+BLOCK_COLORS[B.Lime] = 0x8cd947;
+BLOCK_COLORS[B.Shop] = 0xfafaff;
+BLOCK_COLORS[B.Awning] = 0xf95248;
+BLOCK_COLORS[B.Shade] = 0x18cabb;
+BLOCK_COLORS[B.Fan] = 0xe2edf4;
+BLOCK_COLORS[B.Shutter] = 0xb4c6d9;
+BLOCK_COLORS[B.Vending] = 0xffffff;
+BLOCK_COLORS[B.LaneNS] = 0x626780;
+BLOCK_COLORS[B.LaneEW] = 0x626780;
+BLOCK_COLORS[B.Hangar] = 0xffffff;
+BLOCK_COLORS[B.Realty] = 0xffffff;
+BLOCK_COLORS[B.Electronics] = 0xffffff;
+BLOCK_COLORS[B.Bank] = 0xffffff;
+BLOCK_COLORS[B.Pharmacy] = 0xffffff;
+BLOCK_COLORS[B.Hotel] = 0xffffff;
+BLOCK_COLORS[B.Karaoke] = 0xffffff;
+BLOCK_COLORS[B.Dentist] = 0xffffff;
+BLOCK_COLORS[B.Izakaya] = 0xffffff;
+
+export function isFoliage(id: number): boolean {
+  return id === B.Leaves || id === B.Sakura || id === B.Lime;
+}
 
 export function isSolid(id: number): boolean {
   return id !== B.Air && id !== B.Water && id !== B.Puddle;
@@ -107,7 +158,10 @@ export function isSolid(id: number): boolean {
 const FLAMMABLE = new Set<number>([
   B.WallGray, B.WallTan, B.WallBrick, B.Window, B.WindowLit, B.Roof,
   B.Trunk, B.Leaves, B.Sakura, B.SakuraTrunk, B.Wood, B.TempleRoof,
-  B.Red, B.White, B.Yellow,
+  B.Red, B.White, B.Yellow, B.Mint, B.Lilac, B.Rose, B.Aqua, B.Marine,
+  B.Citrus, B.Lime, B.Shop, B.Awning, B.Shade, B.Vending,
+  B.Hangar, B.Realty, B.Electronics, B.Bank, B.Pharmacy,
+  B.Hotel, B.Karaoke, B.Dentist, B.Izakaya,
   // suburban housing burns as readily as anything else downtown
   B.RoofTile, B.RoofTileB,
 ]);

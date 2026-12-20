@@ -1,7 +1,7 @@
 // Game orchestrator: scene, camera, input, combat, projectiles, boss cycle.
 
 import * as THREE from 'three';
-import { B } from './core/blocks';
+import { B, isFoliage } from './core/blocks';
 import { World } from './core/world';
 import { corruptionAt, RIFT_SITE } from './core/worldgen';
 import { Revenant } from './entities/revenant';
@@ -2457,6 +2457,7 @@ export class Game {
         const x = Math.round(this.player.pos.x + Math.sin(a2) * d);
         const z = Math.round(this.player.pos.z + Math.cos(a2) * d);
         const h = this.world.groundHeight(x, z);
+        if (isFoliage(this.world.getBlock(x, h - 1, z))) continue;
         // low enough to cut down, tall enough to be worth pointing at
         if (h >= 8 && h <= 26 && (!best || d < best.d)) best = { x, z, h, d };
       }

@@ -3,19 +3,21 @@
 // ambient occlusion).
 
 import * as THREE from 'three';
-import { B, BLOCK_COLORS } from '../core/blocks';
+import { B, BLOCK_COLORS, isFoliage } from '../core/blocks';
 import { hash3 } from '../core/noise';
 import { CS, H } from '../core/worldgen';
 import { World } from '../core/world';
 
+import { faceUV, printed } from './cityAtlas';
+
 // dir: [dx,dy,dz, shade, 4 corner offsets]
-const FACES: { d: [number, number, number]; s: number; v: number[][] }[] = [
-  { d: [1, 0, 0], s: 0.8, v: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
-  { d: [-1, 0, 0], s: 0.8, v: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
+export const FACES: { d: [number, number, number]; s: number; v: number[][] }[] = [
+  { d: [1, 0, 0], s: 0.96, v: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
+  { d: [-1, 0, 0], s: 0.96, v: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
   { d: [0, 1, 0], s: 1.0, v: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
   { d: [0, -1, 0], s: 0.5, v: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
-  { d: [0, 0, 1], s: 0.7, v: [[1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]] },
-  { d: [0, 0, -1], s: 0.7, v: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
+  { d: [0, 0, 1], s: 0.91, v: [[1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]] },
+  { d: [0, 0, -1], s: 0.91, v: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
 ];
 
 // ----------------------------------------------------------- padded volume
@@ -100,7 +102,7 @@ const CORNER: number[][][] = FACES.map((f) => {
   });
 });
 /** Brightness for 0..3 visible neighbours — 0 is a fully enclosed corner. */
-const AO_CURVE = [0.56, 0.73, 0.87, 1.0];
+const AO_CURVE = [0.56, 0.74, 0.9, 1.0];
 
 /** What casts occlusion: anything solid. Water and puddles do not. */
 const OCCLUDES = new Uint8Array(256);
@@ -110,7 +112,7 @@ const SEE_THROUGH = new Uint8Array(256);
 SEE_THROUGH[B.Air] = 1; SEE_THROUGH[B.Water] = 1; SEE_THROUGH[B.Puddle] = 1;
 /** Self-lit blocks: brighter, glow at night, and take no contact shading. */
 const BRIGHT = new Uint8Array(256);
-for (const id of [B.NeonCyan, B.NeonPink, B.WindowLit, B.Lantern, B.LightRed, B.LightAmber, B.LightGreen]) BRIGHT[id] = 1;
+for (const id of [B.NeonCyan, B.NeonPink, B.Lantern, B.LightRed, B.LightAmber, B.LightGreen]) BRIGHT[id] = 1;
 
 // Linear-space block colours, built once from the sRGB palette the same way
 // Color.setHex did per face before.
@@ -119,7 +121,7 @@ const COL_R = new Float32Array(256), COL_G = new Float32Array(256), COL_B = new 
   const c = new THREE.Color();
   for (let id = 0; id < 256; id++) {
     if (BLOCK_COLORS[id] === undefined) continue;
-    c.setHex(BLOCK_COLORS[id]);
+    c.setHex(printed(id) ? 0xffffff : BLOCK_COLORS[id]);
     COL_R[id] = c.r; COL_G[id] = c.g; COL_B[id] = c.b;
   }
 }
@@ -129,16 +131,38 @@ const COL_R = new Float32Array(256), COL_G = new Float32Array(256), COL_B = new 
 // costs one copy into right-sized arrays at the end instead of a stream of
 // pushes into untyped arrays and a conversion.
 let cap = 4096; // faces
+let UV = new Uint16Array(cap * 8);
 let P = new Float32Array(cap * 12), N = new Float32Array(cap * 12);
 let C = new Float32Array(cap * 12), G = new Float32Array(cap * 4), I = new Uint32Array(cap * 6);
 function grow(): void {
   cap *= 2;
-  const g = <T extends Float32Array | Uint32Array>(a: T, per: number): T => {
+  const g = <T extends Float32Array | Uint32Array | Uint16Array>(a: T, per: number): T => {
     const b = new (a.constructor as { new(n: number): T })(cap * per);
     b.set(a);
     return b;
   };
+  UV = g(UV, 8);
   P = g(P, 12); N = g(N, 12); C = g(C, 12); G = g(G, 4); I = g(I, 6);
+}
+
+// Each exposed crown vertex is shared by up to eight voxels. Use the
+// same padded neighbourhood on either side of a seam and pin contacts
+// with walls and trunks, so a cut never opens a crack in another surface.
+function roundCrown(index: number, o: number): void {
+  let x = 0, y = 0, z = 0, count = 0;
+  for (let i = 0; i < 8; i++) {
+    const a = i & 1, b = (i >> 1) & 1, c = i >> 2;
+    const id = PAD[index - a - b * PA - c * PW];
+    if (id === B.Air) continue;
+    if (!isFoliage(id)) return;
+    x += 1 - 2 * a; y += 1 - 2 * b; z += 1 - 2 * c;
+    count++;
+  }
+  const len = Math.hypot(x, y, z);
+  if (!len) return;
+  const pull = 0.43 / count;
+  P[o] += x * pull; P[o + 1] += y * pull; P[o + 2] += z * pull;
+  N[o] = -x / len; N[o + 1] = -y / len; N[o + 2] = -z / len;
 }
 
 const ring = new Uint8Array(8);
@@ -168,7 +192,7 @@ export function buildChunkGeometry(world: World, cx: number, cz: number): THREE.
           if (!visible) continue;
 
           if (faces === cap) grow();
-          if (jitter < 0) jitter = 0.92 + 0.08 * hash3(ox + lx, y, oz + lz);
+          if (jitter < 0) jitter = 0.978 + 0.022 * hash3(ox + lx, y, oz + lz);
           const f = FACES[fi];
           const shade = (bright ? 1.15 : f.s) * jitter;
           const r = Math.min(1, COL_R[id] * shade);
@@ -189,15 +213,20 @@ export function buildChunkGeometry(world: World, cx: number, cz: number): THREE.
             ao[0] = ao[1] = ao[2] = ao[3] = 1;
           }
 
+          faceUV(UV, faces * 8, id, fi, ox + lx, y, oz + lz);
+          const crown = isFoliage(id);
           const base = faces * 4;
           let o = faces * 12;
           for (let k = 0; k < 4; k++, o += 3) {
             const v = f.v[k];
             P[o] = lx + v[0]; P[o + 1] = y + v[1]; P[o + 2] = lz + v[2];
             N[o] = f.d[0]; N[o + 1] = f.d[1]; N[o + 2] = f.d[2];
+            if (crown) roundCrown(p + delta(v[0], v[1], v[2]), o);
             const a = ao[k];
             C[o] = r * a; C[o + 1] = g * a; C[o + 2] = b * a;
-            G[base + k] = bright ? 1 : 0;
+            G[base + k] = bright ? 1 : id === B.WindowLit ? 2 :
+              water || puddle ? -2 : id === B.Window || id === B.Glass ? -1 :
+              id >= B.Hangar || id === B.Vending ? 3 : 0;
           }
           // Split each quad along the diagonal that keeps the darker corner on
           // it. Always splitting 0-2 makes AO show a hard triangular crease
@@ -220,6 +249,7 @@ export function buildChunkGeometry(world: World, cx: number, cz: number): THREE.
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(P.slice(0, faces * 12), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(N.slice(0, faces * 12), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(UV.slice(0, faces * 8), 2, true));
   geo.setAttribute('color', new THREE.BufferAttribute(C.slice(0, faces * 12), 3));
   geo.setAttribute('aGlow', new THREE.BufferAttribute(G.slice(0, faces * 4), 1));
   geo.setIndex(new THREE.BufferAttribute(I.slice(0, faces * 6), 1));

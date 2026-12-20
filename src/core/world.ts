@@ -55,16 +55,22 @@ export class World {
     c[(y * CS + lz) * CS + lx] = id;
   }
 
-  // Chunk keys a block edit dirties (its own chunk + any bordering neighbor).
-  dirtyKeysFor(x: number, z: number): string[] {
+  // The AO and crown stencils also sample the diagonal chunk at corners.
+  private markDirty(x: number, z: number, keys: Set<string>): void {
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-    const keys = [this.key(cx, cz)];
     const lx = x - cx * CS, lz = z - cz * CS;
-    if (lx === 0) keys.push(this.key(cx - 1, cz));
-    if (lx === CS - 1) keys.push(this.key(cx + 1, cz));
-    if (lz === 0) keys.push(this.key(cx, cz - 1));
-    if (lz === CS - 1) keys.push(this.key(cx, cz + 1));
-    return keys;
+    const dx = lx === 0 ? -1 : lx === CS - 1 ? 1 : 0;
+    const dz = lz === 0 ? -1 : lz === CS - 1 ? 1 : 0;
+    keys.add(this.key(cx, cz));
+    if (dx) keys.add(this.key(cx + dx, cz));
+    if (dz) keys.add(this.key(cx, cz + dz));
+    if (dx && dz) keys.add(this.key(cx + dx, cz + dz));
+  }
+
+  dirtyKeysFor(x: number, z: number): string[] {
+    const keys = new Set<string>();
+    this.markDirty(x, z, keys);
+    return [...keys];
   }
 
   solidAt(x: number, y: number, z: number): boolean {
@@ -98,14 +104,7 @@ export class World {
           this.setBlock(x, y, z, B.Air);
           count++;
           if (ids.length < 6) ids.push(id);
-          const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
-          dirty.add(this.key(cx, cz));
-          // faces on chunk borders belong to neighbor meshes too
-          const lx = x - cx * CS, lz = z - cz * CS;
-          if (lx === 0) dirty.add(this.key(cx - 1, cz));
-          if (lx === CS - 1) dirty.add(this.key(cx + 1, cz));
-          if (lz === 0) dirty.add(this.key(cx, cz - 1));
-          if (lz === CS - 1) dirty.add(this.key(cx, cz + 1));
+          this.markDirty(x, z, dirty);
         }
       }
     }
@@ -164,13 +163,7 @@ export class World {
               const id = this.getBlock(x, y, z);
               out.push([x, y, z, id]);
               this.setBlock(x, y, z, B.Air);
-              const ccx = Math.floor(x / CS), ccz = Math.floor(z / CS);
-              dirty.add(this.key(ccx, ccz));
-              const lx = x - ccx * CS, lz = z - ccz * CS;
-              if (lx === 0) dirty.add(this.key(ccx - 1, ccz));
-              if (lx === CS - 1) dirty.add(this.key(ccx + 1, ccz));
-              if (lz === 0) dirty.add(this.key(ccx, ccz - 1));
-              if (lz === CS - 1) dirty.add(this.key(ccx, ccz + 1));
+              this.markDirty(x, z, dirty);
             }
           }
         }
@@ -246,13 +239,7 @@ export class World {
       const id = this.getBlock(x, y, z);
       out.push([x, y, z, id]);
       this.setBlock(x, y, z, B.Air);
-      const ccx = Math.floor(x / CS), ccz = Math.floor(z / CS);
-      dirty.add(this.key(ccx, ccz));
-      const lx = x - ccx * CS, lz = z - ccz * CS;
-      if (lx === 0) dirty.add(this.key(ccx - 1, ccz));
-      if (lx === CS - 1) dirty.add(this.key(ccx + 1, ccz));
-      if (lz === 0) dirty.add(this.key(ccx, ccz - 1));
-      if (lz === CS - 1) dirty.add(this.key(ccx, ccz + 1));
+      this.markDirty(x, z, dirty);
     }
     return { blocks: out, dirty };
   }
