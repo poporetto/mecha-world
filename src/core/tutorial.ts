@@ -69,6 +69,10 @@ export const TUTORIAL_CLEARED: Line[] = [
   { who: KUROSAWA, text: 'It is big. I am so sorry.' },
 ];
 
+/** Every line that only makes sense while its own lesson is running. */
+export const LESSON_LINES: ReadonlySet<object> = new Set(
+  TUTORIAL_STEPS.flatMap((s) => (s.nudge ? [...s.say, s.nudge] : s.say)));
+
 export class Tutorial {
   private index = 0;
   private from: TutorialSnapshot | null = null;

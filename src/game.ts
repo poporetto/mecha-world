@@ -31,7 +31,7 @@ import { Explosions } from './fx/explosions';
 import { Sky } from './fx/sky';
 import { sfx } from './fx/sound';
 import { ACT2_START, AYA, AYA_HINATA, BARKS, CHAPTERS, Line, ENDLESS_LINES, EPILOGUE, HINATA_CHAPTER, JOTETSU_BARKS, JOTETSU_CHAPTER, KOTETSU_BARKS, KOTETSU_CHAPTER, LATE_MEMORIES, MEMORIES, MONSTER_BARKS, PROLOGUE, REVENANT_BEATS, RIFT_EPILOGUE } from './core/story';
-import { Tutorial, TUTORIAL_STEPS } from './core/tutorial';
+import { LESSON_LINES, Tutorial, TUTORIAL_STEPS } from './core/tutorial';
 import { GameSettings, Hud, RadarKind, WEAPONS, WeaponId, DIFFICULTY} from './ui/hud';
 import { isTouchDevice, TouchControls } from './ui/touch';
 
@@ -1894,7 +1894,7 @@ export class Game {
     let line: Line | null = null;
     for (let i = 0; i < pool.length; i++) {
       const cand = pool[(at + i) % pool.length];
-      if (this.hasJoined(cand.who)) { line = cand; at = (at + i + 1) % pool.length; break; }
+      if (this.inSeason(cand)) { line = cand; at = (at + i + 1) % pool.length; break; }
     }
     if (!line) return; // nobody on this channel yet has anything to say
     this.barkCursor.set(key, at);
@@ -1902,6 +1902,12 @@ export class Game {
     this.lastBark = key;
     this.idleChatterT = 34;
     this.hud.say([line]);
+  }
+
+  /** Whether a pooled line fits the story as it stands: who is here, what has died. */
+  private inSeason(l: Line): boolean {
+    const fallen = this.bossIndex - (this.monster ? 1 : 0);
+    return this.hasJoined(l.who) && (!l.to || this.hasJoined(l.to)) && fallen >= (l.after ?? 0);
   }
 
   /**
@@ -2620,13 +2626,16 @@ export class Game {
       this.hud.toast(t.justCleared[0], t.justCleared[1], 3);
       sfx.jingle();
     }
-    // The first lesson waits its turn behind the prologue. After that the
-    // radio follows what the pilot is doing: briefings used to queue behind
-    // each other, and Command was still explaining the building you had cut
-    // down while you were already in the air.
+    // The first lesson waits its turn behind the prologue. Later ones go to
+    // the front: briefings used to queue behind everything else, and Command
+    // was still explaining the building you had cut down while you were
+    // already in the air. The prologue then carries on from where it was, and
+    // the all-clear follows it, because that is the beat the first kaiju
+    // arrives on.
     if (t.pending && !this.hud.cardOpen) {
-      if (t.step?.id === TUTORIAL_STEPS[0].id) this.hud.say(t.pending);
-      else this.hud.sayNow(t.pending);
+      this.hud.unsay(LESSON_LINES);
+      if (t.step && t.step.id !== TUTORIAL_STEPS[0].id) this.hud.sayNext(t.pending);
+      else this.hud.say(t.pending);
     }
 
     // Track what has actually been PAINTED rather than diffing against the

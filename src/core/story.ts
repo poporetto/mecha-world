@@ -11,6 +11,10 @@
 export interface Line {
   who: string;
   text: string;
+  /** Only makes sense once this many kaiju have fallen. */
+  after?: number;
+  /** Answers this pilot, so it needs them in the field as well as the speaker. */
+  to?: string;
 }
 
 export interface Chapter {
@@ -517,9 +521,9 @@ export const BARKS: Record<string, Line[]> = {
     { who: KUROKI, text: 'It was empty. They evacuated it on day one.' },
     { who: AYA, text: 'That is not the POINT and you know it is not the point!' },
     { who: AYA, text: 'I am watching the damage bill climb in real time.' },
-    { who: AYA, text: 'You have cost this city more than the last three kaiju combined.' },
+    { who: AYA, text: 'You have cost this city more than the last three kaiju combined.', after: 3 },
     { who: HINATA, text: 'Senpai, maybe fight it in the park? There is a park right there!' },
-    { who: KUROKI, text: 'The park is full of trees.' },
+    { who: KUROKI, text: 'The park is full of trees.', to: HINATA },
     { who: HINATA, text: 'Trees grow BACK!' },
     { who: KOTETSU, text: 'Every building you drop is another week of my life. Just so you know.' },
     { who: AYA, text: 'Kuroki, I have the reconstruction office on the other line and they are CRYING.' },
@@ -608,11 +612,11 @@ export const BARKS: Record<string, Line[]> = {
     { who: KUROSAWA, text: 'Something is coming down. Get off the open ground.' },
     { who: AYA, text: 'Contact in seconds. Wherever you are standing, be somewhere better.' },
     { who: KUROKI, text: 'I am always somewhere better.' },
-    { who: AYA, text: 'Second signature. That was a short rest, I am sorry.' },
+    { who: AYA, text: 'Another signature. That was a short rest, I am sorry.', after: 1 },
     { who: HINATA, text: 'Another one?! Captain, I am with you — right behind you!' },
     { who: KOTETSU, text: 'Give me ten more seconds. Please. Ten.' },
-    { who: AYA, text: 'You do not have ten. Nobody has ten.' },
-    { who: KUROSAWA, text: 'They are coming faster than they used to. That means something.' },
+    { who: AYA, text: 'You do not have ten. Nobody has ten.', to: KOTETSU },
+    { who: KUROSAWA, text: 'They are coming faster than they used to. That means something.', after: 3 },
   ],
   // it has finished reading a weapon and stopped being hurt by it
   revenantAdapt: [

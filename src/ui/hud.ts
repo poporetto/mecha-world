@@ -818,16 +818,19 @@ export class Hud {
   }
 
   /**
-   * Say this next, whatever was still waiting. The line being spoken is let
-   * finish; everything queued behind it is about a moment that has passed.
+   * Say this next, ahead of whatever is waiting. The line on screen is let
+   * finish and the rest of the queue picks up again afterwards: it is usually
+   * story, and none of that may be lost to a pilot who works fast.
    */
-  sayNow(lines: { who: string; text: string }[]): void {
-    this.commsQueue.length = Math.min(this.commsQueue.length, this.commsOn ? 1 : 0);
-    if (this.commsOn) this.hurry = true;
-    this.commsQueue.push(...lines);
+  sayNext(lines: { who: string; text: string }[]): void {
+    this.commsQueue.splice(this.commsOn ? 1 : 0, 0, ...lines);
   }
-  /** Cut the reading pause after the current line: something needs saying. */
-  private hurry = false;
+
+  /** Forget waiting lines about a moment that has passed. */
+  unsay(stale: ReadonlySet<object>): void {
+    const speaking = this.commsOn ? 1 : 0;
+    this.commsQueue = this.commsQueue.filter((l, i) => i < speaking || !stale.has(l));
+  }
 
   /**
    * Advance the radio by one line. The campaign carries roughly fourteen
@@ -872,7 +875,6 @@ export class Hud {
   }
 
   clearComms(): void {
-    this.hurry = false;
     this.commsQueue.length = 0;
     this.typed = 0;
     this.holdT = 0;
@@ -943,10 +945,8 @@ export class Hud {
       // linger longer on longer lines so there is time to read
       this.holdT = 1.1 + line.text.length * 0.028;
     } else {
-      if (this.hurry) this.holdT = Math.min(this.holdT, 0.5);
       this.holdT -= dt;
       if (this.holdT <= 0) {
-        this.hurry = false;
         this.commsQueue.shift();
         this.commsOn = false;
         if (this.commsQueue.length === 0) box.classList.remove('show');
