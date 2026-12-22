@@ -150,6 +150,21 @@ export function isFoliage(id: number): boolean {
   return id === B.Leaves || id === B.Sakura || id === B.Lime;
 }
 
+/** Any part of a tree: a ten-metre frame walks through these. */
+export function isTree(id: number): boolean {
+  return isFoliage(id) || id === B.Trunk || id === B.SakuraTrunk;
+}
+
+/** Posts, awnings, planting and garden walls: a frame knocks these flat. */
+export function isFurniture(id: number): boolean {
+  return id === B.Pole || id === B.BlockWall || id === B.Lantern || id === B.Vending || id === B.NeonCyan
+    || isCloth(id) || id === B.Flower;
+}
+
+export function isCloth(id: number): boolean {
+  return id === B.Awning || id === B.Shade;
+}
+
 export function isSolid(id: number): boolean {
   return id !== B.Air && id !== B.Water && id !== B.Puddle;
 }

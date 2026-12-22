@@ -266,6 +266,11 @@ export class DroneManager {
     return killed;
   }
 
+  /** Send the whole swarm home at once: a new run starts with a clear sky. */
+  clear(): void {
+    for (let i = this.drones.length - 1; i >= 0; i--) this.remove(i);
+  }
+
   private remove(i: number): void {
     const d = this.drones[i];
     this.group.remove(d.group);

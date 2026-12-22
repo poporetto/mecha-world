@@ -11,6 +11,14 @@ const GRAVITY = 34;
 const JUMP_V = 17;
 const WALK = 14;
 const RUN = 23;
+/**
+ * Seconds for the drive to close most of the gap to the speed asked for.
+ * The frame used to reach a sprint and stop dead within one frame, which is
+ * how a cursor moves, not ten metres of armour. These are short enough that
+ * the controls still answer on the press; the mass shows in the leaving and
+ * the arriving. In the air there is nothing to push against, so it carries.
+ */
+const PICK_UP = 0.1, SETTLE = 0.075, AIR_PICK_UP = 0.2, AIR_SETTLE = 0.42;
 const FLY_V = 15;
 export const DASH_DURATION = 1.4;
 
@@ -44,10 +52,19 @@ export class Player {
     beam: false, boots: true, thrust: false, dash: false, nova: false,
     shield: false, blades: false, quake: false,
   };
+  /** Told what the frame has just walked through. */
+  onCrush: ((hit: { ids: number[]; count: number; dirty: Set<string>; tree: boolean }) => void) | null = null;
+  /** Planted hard out of a run, this frame: 0..1 for how hard. */
+  skid = 0;
+  private driveX = 0;
+  private driveZ = 0;
+  /** How far the model still has to rise after stepping up onto something. */
+  private stepLag = 0;
   private animT = 0;
   private dashVel = new THREE.Vector3();
   private dashTime = 0;
   private impulseDuration = 1;
+  private running = false;
 
   constructor(private world: World) {}
 
@@ -56,6 +73,7 @@ export class Player {
     const { x, z } = BASE_SITE;
     this.pos.set(x, this.world.groundHeight(x, z) + 1, z);
     this.vel.set(0, 0, 0);
+    this.driveX = this.driveZ = this.stepLag = 0;
     this.onPlatform = false;
     this.hp = this.maxHp;
   }
@@ -87,8 +105,19 @@ export class Player {
       while (d < -Math.PI) d += Math.PI * 2;
       this.yaw += d * Math.min(1, dt * 12);
     }
-    this.vel.x = vx;
-    this.vel.z = vz;
+    const planted = this.grounded || this.onPlatform;
+    const pushing = vx !== 0 || vz !== 0;
+    const was = Math.hypot(this.driveX, this.driveZ);
+    const tau = planted ? (pushing ? PICK_UP : SETTLE) : (pushing ? AIR_PICK_UP : AIR_SETTLE);
+    const k = 1 - Math.exp(-dt / tau);
+    this.driveX += (vx - this.driveX) * k;
+    this.driveZ += (vz - this.driveZ) * k;
+    if (!pushing && Math.hypot(this.driveX, this.driveZ) < 0.4) this.driveX = this.driveZ = 0;
+    // letting go at a run digs the feet in, once
+    this.skid = planted && !pushing && this.running && was > 17 ? Math.min(1, was / 34) : 0;
+    this.running = pushing && was > 17;
+    this.vel.x = this.driveX;
+    this.vel.z = this.driveZ;
     // dash impulse decays over its short lifetime, layered on top of input
     if (this.dashTime > 0) {
       this.dashTime -= dt;
@@ -134,7 +163,11 @@ export class Player {
 
     this.animT += dt;
     const hspeed = Math.hypot(this.vel.x, this.vel.z);
+    // the body is on the step at once; the armour takes a moment to follow
+    this.stepLag *= Math.exp(-dt * 13);
+    if (this.stepLag < 0.01 || !this.grounded) this.stepLag = 0;
     this.model.group.position.copy(this.pos);
+    this.model.group.position.y -= this.stepLag;
     this.model.group.rotation.y = this.yaw;
     this.model.animate(this.animT, hspeed, this.grounded || this.onPlatform, dt);
   }
@@ -153,12 +186,33 @@ export class Player {
     return false;
   }
 
+  private canStep(axis: 0 | 1 | 2, delta: number): boolean {
+    return this.grounded && axis !== 1 && Math.abs(delta) > 0
+      && !this.collides(this.pos.x, this.pos.y + 1.05, this.pos.z);
+  }
+
+  /** Flatten whatever the frame is now standing in, if all of it gives. */
+  private breakThrough(axis: 0 | 1 | 2): boolean {
+    // coming down on a lamp post or a wall lands on it; only trees give way
+    const hit = this.world.crush(this.pos.x, this.pos.y, this.pos.z, HALF, HEIGHT, axis === 1);
+    if (!hit) return false;
+    this.driveX *= 0.8;
+    this.driveZ *= 0.8;
+    if (axis === 1) this.vel.y *= 0.55; // the crown takes some of the fall
+    this.onCrush?.(hit);
+    return true;
+  }
+
   private moveAxis(axis: 0 | 1 | 2, delta: number): void {
     if (delta === 0) return;
     const p = this.pos;
     const key = axis === 0 ? 'x' : axis === 1 ? 'y' : 'z';
     p[key] += delta;
     if (!this.collides(p.x, p.y, p.z)) return;
+    // Trees cannot hold the frame up, and neither they nor street furniture
+    // can stop it: whatever gives way does, and it keeps moving, a shade
+    // slower for the trouble. Low things are stepped onto first, below.
+    if ((axis === 1 || !this.canStep(axis, delta)) && this.breakThrough(axis)) return;
     // step back to boundary
     if (axis === 1) {
       if (delta < 0) {
@@ -172,19 +226,17 @@ export class Player {
       const sign = Math.sign(delta);
       if (sign > 0) p[key] = Math.floor(p[key] + HALF) - HALF - 0.001;
       else p[key] = Math.floor(p[key] - HALF) + 1 + HALF + 0.001;
-      // auto step-up over 1-block curbs
-      if (this.grounded && !this.collides(p.x + (axis === 0 ? delta : 0), p.y + 1.05, p.z + (axis === 2 ? delta : 0))) {
-        const tryPos = p[key] + delta;
-        const old = p[key];
-        p[key] = tryPos;
-        p.y += 1.05;
-        if (this.collides(p.x, p.y, p.z)) {
-          p[key] = old;
-          p.y -= 1.05;
-        }
+      // Step up over kerbs, planters and low walls: anything up to the knee.
+      // One block was the limit, so a garden wall stopped the frame dead.
+      if (this.grounded) for (const rise of [1.05, 2.05]) {
+        if (this.collides(p.x + (axis === 0 ? delta : 0), p.y + rise, p.z + (axis === 2 ? delta : 0))) continue;
+        p[key] += delta;
+        p.y += rise;
+        this.stepLag = Math.min(2.2, this.stepLag + rise);
+        return;
       }
-      if (axis === 0) this.vel.x = 0;
-      else this.vel.z = 0;
+      if (axis === 0) this.vel.x = this.driveX = 0;
+      else this.vel.z = this.driveZ = 0;
     }
   }
 

@@ -22,7 +22,7 @@ import { TrafficManager } from './entities/traffic';
 import { Ally } from './entities/ally';
 import { Tank } from './entities/tank';
 import { Digger } from './entities/digger';
-import { Shelter, ShelterManager } from './entities/shelters';
+import { Shelter, ShelterManager, THREAT_RANGE } from './entities/shelters';
 import { EvacueeManager } from './entities/evacuees';
 import { RepairManager } from './core/repair';
 import { Debris } from './fx/debris';
@@ -31,7 +31,7 @@ import { Explosions } from './fx/explosions';
 import { Sky } from './fx/sky';
 import { sfx } from './fx/sound';
 import { ACT2_START, AYA, AYA_HINATA, BARKS, CHAPTERS, Line, ENDLESS_LINES, EPILOGUE, HINATA_CHAPTER, JOTETSU_BARKS, JOTETSU_CHAPTER, KOTETSU_BARKS, KOTETSU_CHAPTER, LATE_MEMORIES, MEMORIES, MONSTER_BARKS, PROLOGUE, REVENANT_BEATS, RIFT_EPILOGUE } from './core/story';
-import { Tutorial } from './core/tutorial';
+import { Tutorial, TUTORIAL_STEPS } from './core/tutorial';
 import { GameSettings, Hud, RadarKind, WEAPONS, WeaponId, DIFFICULTY} from './ui/hud';
 import { isTouchDevice, TouchControls } from './ui/touch';
 
@@ -129,6 +129,11 @@ export class Game {
   private camPitch = 0.32;
   private locked = false;
   private started = false;
+  private titleFrames = 0;
+  private lastCrunch = 0;
+  /** The tutorial has been finished once in this session. */
+  private taught = false;
+  private lockedAt = 0;
 
   private projectiles: Projectile[] = [];
   private laserCooldown = 0;
@@ -365,6 +370,23 @@ export class Game {
     );
     this.beamMesh.visible = false;
     this.scene.add(this.beamMesh);
+
+    this.player.onCrush = (hit) => {
+      this.chunks.markDirty(hit.dirty);
+      // it grows back like anything else, but a tree underfoot is not a
+      // block of the city: it is neither scored nor held against the rank
+      this.repair.noteDamage(hit.dirty, this.time);
+      const at = this.player.pos.clone();
+      at.y += hit.tree ? 5 : 2.5;
+      this.debris.burst(at, hit.ids, hit.tree ? 22 : 9);
+      this.shake = Math.max(this.shake, hit.tree ? 0.16 : 0.1);
+      if (this.time - this.lastCrunch > 0.12) {
+        this.lastCrunch = this.time;
+        sfx.crunch(hit.tree);
+        this.rumble(60, 0.12, 0.2);
+      }
+      this.npcs.scare(at, 18);
+    };
 
     this.bindInput();
     if (isTouchDevice()) {
@@ -607,7 +629,21 @@ export class Game {
       if (e.code === 'KeyA') this.attackUp();
     });
     document.addEventListener('pointerlockchange', () => {
+      const had = this.locked;
       this.locked = document.pointerLockElement === this.renderer.domElement;
+      if (this.locked) this.lockedAt = performance.now();
+      // The browser spends the first Escape on releasing the mouse and never
+      // passes it on, so the game kept fighting while you reached for the
+      // menu. Losing the mouse is the pause request — but only a mouse that
+      // was really held: embedded browsers grant the lock and take it back at
+      // once, and pausing on that would make the game unplayable in them.
+      else if (had && performance.now() - this.lockedAt > 1500) this.pauseIfPlaying();
+    });
+    // A key held through Alt-Tab never sends its keyup here, and the mecha
+    // ran off on its own until that key was pressed again.
+    window.addEventListener('blur', () => this.releaseControls());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pauseIfPlaying();
     });
     this.renderer.domElement.addEventListener('mousedown', (e) => {
       if (!this.started) return;
@@ -719,9 +755,72 @@ export class Game {
     this.dashFxT = DASH_DURATION;
     this.dashCameraT = 0.3;
     this.shake = Math.max(this.shake, 0.18);
-    this.explosions.boom(this.player.pos.clone().setY(this.player.pos.y + 3), 3);
+    // The stock frame shoves off the ground: grit, no fire. Overdrive lights
+    // the jets, and the burst comes off them.
+    this.explosions.dust(this.player.pos, 2.4, 9);
+    if (upgraded) this.explosions.boom(this.player.pos.clone().setY(this.player.pos.y + 3), 3);
     sfx.rocket(0.6); // whoosh
     this.rumble(150, 0.2, 0.38);
+  }
+
+  /** Things due shortly, on the fight's own clock. */
+  private due: { t: number; fn: () => void }[] = [];
+
+  /**
+   * Run something a moment from now in GAME time. The blade's contact used a
+   * browser timer, which hit-stop, slow motion and the pause menu all fail to
+   * hold: pause mid-swing and the blow landed behind the menu, and after a
+   * heavy hit the next one connected before the arm had moved.
+   */
+  private later(t: number, fn: () => void): void {
+    this.due.push({ t, fn });
+  }
+
+  private runDue(dt: number): void {
+    if (!this.due.length) return;
+    const now = this.due.filter((d) => (d.t -= dt) <= 0);
+    if (!now.length) return;
+    this.due = this.due.filter((d) => d.t > 0);
+    for (const d of now) d.fn();
+  }
+
+  /** Seconds an early press of the saber is remembered for. */
+  private swingBuffer = 0;
+
+  /**
+   * Holding the attack chains the combo, and a press that comes a little
+   * early waits for the arm instead of being thrown away. Pressing on the
+   * beat of the animation was the only thing that used to work: mashing lost
+   * every other press, and "hold A", which is what the tutorial asks for,
+   * swung exactly once.
+   */
+  private updateSaber(dt: number): void {
+    this.swingBuffer = Math.max(0, this.swingBuffer - dt);
+    if (!this.started || this.selectedWeapon !== 'saber') return;
+    if (this.attackHeld || this.swingBuffer > 0) this.swingSaber();
+  }
+
+  /**
+   * What a swing should turn to meet when nothing is locked: the nearest
+   * thing worth cutting that is roughly where the pilot is looking.
+   */
+  private meleeTarget(): THREE.Vector3 | null {
+    const look = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const chest = this.player.pos.clone().setY(this.player.pos.y + 6);
+    let best: THREE.Vector3 | null = null, bestD = Infinity;
+    const consider = (at: THREE.Vector3, reach: number): void => {
+      const to = at.clone().sub(chest);
+      const d = to.length();
+      if (d > reach || d >= bestD) return;
+      const flat = Math.hypot(to.x, to.z) || 1;
+      if ((to.x * look.x + to.z * look.z) / flat < 0.55) return; // about 57 degrees each side
+      best = at.clone();
+      bestD = d;
+    };
+    for (const d of this.drones.group.children) consider(d.position, 21);
+    const m = this.monster;
+    if (m && !m.dying) for (const s of m.hitSpheres()) consider(s.c, 16 + s.r);
+    return best;
   }
 
   private swingSaber(): void {
@@ -731,13 +830,19 @@ export class Game {
     const chained = this.comboWindow > 0;
     const step = chained ? (this.comboStep + 1) % 3 : 0;
     if (!this.player.model.startSwing(step, chained)) return;
+    this.swingBuffer = 0;
     this.comboStep = step;
     // twin sabers keep the combo window open longer, so chains are easier
     this.comboWindow = this.player.abilities.blades ? 1.0 : 0.7;
-    // aim toward the boss when locked on, else where the camera looks
-    if (this.lockOn && this.monster && !this.monster.dying) {
-      const d = this.monster.group.position;
+    // aim toward the boss when locked on, else at whatever is in front to be
+    // cut, else where the camera looks
+    const locked = this.lockOn && this.monster && !this.monster.dying;
+    const mark = locked ? null : this.meleeTarget();
+    if (locked) {
+      const d = this.monster!.group.position;
       this.player.yaw = Math.atan2(d.x - this.player.pos.x, d.z - this.player.pos.z);
+    } else if (mark) {
+      this.player.yaw = Math.atan2(mark.x - this.player.pos.x, mark.z - this.player.pos.z);
     } else {
       this.player.yaw = this.camYaw + Math.PI;
     }
@@ -750,8 +855,10 @@ export class Game {
     const dashStrike = this.dashFxT > 0;
     sfx.swing();
     this.rumble(55, 0.08, 0.16);
-    setTimeout(() => {
-      const dir = this.aimDir();
+    this.later(0.19, () => {
+      const dir = mark
+        ? mark.clone().sub(this.player.pos).setY(mark.y - this.player.pos.y - 6).normalize()
+        : this.aimDir();
       // 3rd hit is a heavier, wider finisher
       const finisher = step === 2;
       const arcs = finisher ? [-0.7, -0.35, 0, 0.35, 0.7] : [-0.45, 0, 0.45];
@@ -772,7 +879,7 @@ export class Game {
       if (this.hitMonster(pc, finisher ? 14 : 11, dmg, finisher ? 1.6 : 1.05) && finisher) {
         this.shake = Math.max(this.shake, 0.8);
       }
-    }, 190);
+    });
   }
 
   /** Earned Crimson Edge technique: a committed charged overhead cleave. */
@@ -783,7 +890,7 @@ export class Game {
     this.comboWindow = 0;
     this.hud.toast('CRIMSON BREAKER', 'Charged edge released', 1.25);
     sfx.swing();
-    setTimeout(() => {
+    this.later(0.22, () => {
       if (!this.started) return;
       const dir = this.aimDir();
       const p = this.player.pos.clone().addScaledVector(dir, 14);
@@ -792,7 +899,7 @@ export class Game {
       this.hitMonster(p, 16, 48 * this.power, 1.9, 'crimson-breaker');
       this.shake = Math.max(this.shake, 0.8);
       this.rumble(180, 0.45, 0.85);
-    }, 220);
+    });
   }
 
   private fireLaser(): void {
@@ -844,8 +951,11 @@ export class Game {
   private attackDown(): void {
     if (!this.started) return;
     const w = this.selectedWeapon;
-    if (w === 'saber') this.swingSaber();
-    else if (w === 'railgun') this.fireRailgun();
+    if (w === 'saber') {
+      this.attackHeld = true;
+      this.swingBuffer = 0.32;
+      this.swingSaber();
+    } else if (w === 'railgun') this.fireRailgun();
     else if (w === 'flamer' || w === 'aqua' || w === 'vulcan') this.attackHeld = true;
     else { this.charging = true; this.chargeT = 0; }
   }
@@ -2034,13 +2144,22 @@ export class Game {
     if (chapter > JOTETSU_CHAPTER) deploy(this.digger, 30, -16);
   }
 
+  private pauseIfPlaying(): void {
+    if (this.started && !this.paused && !this.gameOver && !this.hud.cardOpen) this.setPaused(true);
+  }
+
+  /** Let go of everything, for when the browser stops telling us about keys. */
+  private releaseControls(): void {
+    this.attackHeld = false;
+    this.charging = false;
+    this.keys.clear();
+  }
+
   private setPaused(on: boolean): void {
     this.paused = on;
     this.hud.setPaused(on, { score: this.score, wave: this.wave, deaths: this.deaths });
     if (on) {
-      this.attackHeld = false;
-      this.charging = false;
-      this.keys.clear(); // don't resume with keys stuck down
+      this.releaseControls(); // don't resume with keys stuck down
       if (document.pointerLockElement) document.exitPointerLock();
     } else if (!this.touch) {
       this.lockPointer();
@@ -2062,6 +2181,7 @@ export class Game {
       (p.mesh.material as THREE.Material).dispose();
     }
     this.projectiles.length = 0;
+    this.due.length = 0;
     for (const f of this.falling) { this.scene.remove(f.mesh); f.mesh.geometry.dispose(); }
     this.falling.length = 0;
     for (const p of this.pickups) {
@@ -2083,6 +2203,7 @@ export class Game {
     this.powerLevel = 1;
     this.power = 1;
     this.droneBase = 4;
+    this.drones.clear();
     this.drones.target = this.droneBase;
     this.warnedContact = false;
     this.lastSpawnFar = false;
@@ -2412,7 +2533,9 @@ export class Game {
     // checkpoint — or jumping chapters in a debug build — already knows what
     // the saber and the jets do, and being told again mid-campaign gates
     // their next boss behind a lesson they finished hours ago.
-    if (this.bossIndex > 0 || this.wave > 0 || this.latestFinishedChapter >= 0) {
+    // Nor is one who has already done it this session and is starting over
+    // because a ward fell: losing the run is lesson enough.
+    if (this.bossIndex > 0 || this.wave > 0 || this.latestFinishedChapter >= 0 || this.taught) {
       this.endTutorial();
       return;
     }
@@ -2496,7 +2619,14 @@ export class Game {
       this.hud.toast(t.justCleared[0], t.justCleared[1], 3);
       sfx.jingle();
     }
-    if (t.pending && !this.hud.cardOpen) this.hud.say(t.pending);
+    // The first lesson waits its turn behind the prologue. After that the
+    // radio follows what the pilot is doing: briefings used to queue behind
+    // each other, and Command was still explaining the building you had cut
+    // down while you were already in the air.
+    if (t.pending && !this.hud.cardOpen) {
+      if (t.step?.id === TUTORIAL_STEPS[0].id) this.hud.say(t.pending);
+      else this.hud.sayNow(t.pending);
+    }
 
     // Track what has actually been PAINTED rather than diffing against the
     // step before update(). The first step is already current before the very
@@ -2516,6 +2646,7 @@ export class Game {
       m.opacity = 0.34 + Math.sin(this.time * 2.4) * 0.12;
     }
     if (t.complete) {
+      this.taught = true;
       this.endTutorial();
       this.hud.setObjective('Hold the line — first contact inbound');
       // enough of a beat for the sign-off to land before the kaiju does
@@ -2747,20 +2878,20 @@ export class Game {
     // Bosses land somewhere out in the world rather than always the same
     // distance away — sometimes right on top of you, sometimes a hunt across
     // the districts. The minimap arrow is what makes the far ones findable.
-    const a = Math.random() * Math.PI * 2;
     // Two long hunts in a row is where the pacing died: five minutes of
     // walking with nothing to fight. A far spawn now has to be followed by
     // something closer, and the far band only opens up once the overdrive
     // thrusters make crossing the city quick.
     const canRoam = this.player.abilities.thrust && !this.lastSpawnFar;
-    const roll = Math.random();
+    // First contact is always close. It is the first thing the game does with
+    // you, and a quarter-kilometre walk is not it.
+    const roll = this.bossIndex === 0 && this.wave === 0 ? 0 : Math.random();
     const far = canRoam && roll >= 0.78;
     const d = far ? 320 + Math.random() * 180             // far: a real hunt
       : roll < 0.42 ? 90 + Math.random() * 40             // close: immediate fight
       : 170 + Math.random() * 110;                        // mid: short trek
     this.lastSpawnFar = far;
-    const x = this.player.pos.x + Math.sin(a) * d;
-    const z = this.player.pos.z + Math.cos(a) * d;
+    const { x, z } = this.landingSite(this.player.pos.x, this.player.pos.z, () => d);
 
     const campaign: Array<{ make: (x: number, z: number) => Monster; toast: [string, string] }> = [
       { make: (x2, z2) => new Kaiju(x2, z2), toast: ['⚠ KAIJU SIGNAL ⚠', 'GORGOSAUR is tearing through the city. Defeat it to learn the BEAM.'] },
@@ -2801,10 +2932,7 @@ export class Game {
       let sx = x, sz = z;
       if (adv) {
         const at = this.advanceLine(adv);
-        const ra = Math.random() * Math.PI * 2;
-        const rd = 70 + Math.random() * 90;
-        sx = at.x + Math.sin(ra) * rd;
-        sz = at.z + Math.cos(ra) * rd;
+        ({ x: sx, z: sz } = this.landingSite(at.x, at.z, () => 70 + Math.random() * 90));
       }
       this.monster = entry.make(sx, sz);
       this.bossPlowFrom.set(0, 0, 0); // first frame just seeds the plow origin
@@ -2869,6 +2997,29 @@ export class Game {
     }
     sfx.setMusicMode(this.monster instanceof Revenant ? 'revenant' : 'boss');
     sfx.bossStinger(this.monster instanceof Revenant);
+  }
+
+  /**
+   * Where a boss comes down: on a ring around (cx, cz), but never on a ward.
+   *
+   * One first landing in eight used to put the kaiju inside a shelter's
+   * danger range. A ward lasts nineteen seconds under one, and the boss could
+   * be a two-hundred-metre run away, so the shelter fell and took the run
+   * with it before the pilot had any way to get there. It can still walk onto
+   * a ward afterwards — stopping that is the game — but it has to walk.
+   */
+  private landingSite(cx: number, cz: number, dist: () => number): { x: number; z: number } {
+    const clear = THREAT_RANGE + 40;
+    let best = { x: cx, z: cz }, bestGap = -1;
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2, d = dist();
+      const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+      let gap = Infinity;
+      for (const s of this.shelters.active) gap = Math.min(gap, Math.hypot(x - s.pos.x, z - s.pos.z));
+      if (gap >= clear) return { x, z };
+      if (gap > bestGap) { bestGap = gap; best = { x, z }; }
+    }
+    return best;
   }
 
   private beginBossIntro(name: string, subtitle: string): void {
@@ -3089,6 +3240,17 @@ export class Game {
       this.post.render(0);
       return;
     }
+    // Nothing happens before the pilot deploys. The simulation used to run
+    // behind the title art: wait fourteen seconds on it and the first kaiju
+    // had landed, its chapter card had opened over the title, and the drones
+    // had taken a bite out of you before you had pressed anything. The title
+    // covers the screen, so all it needs is the streets being built, and the
+    // odd hidden frame so shaders are compiled before the first real one.
+    if (this.hud.titleOpen) {
+      this.chunks.update(this.player.pos.x, this.player.pos.z);
+      if (this.titleFrames++ % 30 === 0) this.post.render(0);
+      return;
+    }
     // slow-motion scales the whole simulation; its own timer uses raw time
     if (this.slowmo > 0) this.slowmo -= rawDt;
     if (this.hitStop > 0) this.hitStop = Math.max(0, this.hitStop - rawDt);
@@ -3122,6 +3284,8 @@ export class Game {
     this.evadeT = Math.max(0, this.evadeT - rawDt);
     this.counterWindow = Math.max(0, this.counterWindow - rawDt);
     this.comboWindow -= dt;
+    this.runDue(dt);
+    this.updateSaber(dt);
     if (this.charging) this.chargeT += dt;
     // drop lock-on when the boss is gone
     if (this.lockOn && (!this.monster || this.monster.dying)) { this.lockOn = false; this.hud.setLockOn(false); }
@@ -3183,6 +3347,12 @@ export class Game {
       this.player.update(dt, 0, 0, this.camYaw, false, false, false);
     }
     const standingNow = this.player.grounded || this.player.onPlatform;
+    if (this.player.skid > 0) {
+      // feet dug in out of a run: grit off the road in the way it was going
+      this.shake = Math.max(this.shake, 0.12 + this.player.skid * 0.14);
+      this.explosions.dust(this.player.pos, 2.2, 5);
+      sfx.footstep(1);
+    }
     sfx.setLowHealth(this.player.hp > 0 && this.player.hp / this.player.maxHp <= 0.25);
     if (!wasStanding && standingNow && incomingFallSpeed < -7) {
       const weight = Math.min(1, Math.abs(incomingFallSpeed) / 28);
@@ -3200,6 +3370,7 @@ export class Game {
       const stride = groundSpeed > 24 ? 0.27 : groundSpeed > 11 ? 0.38 : 0.52;
       this.footstepT = stride;
       sfx.footstep(Math.min(1, 0.45 + groundSpeed / 30));
+      if (groundSpeed > 17) this.explosions.dust(this.player.pos, 1.5, 2);
       if (this.servoT <= 0) { this.servoT = stride * 2; sfx.servo(0.7); }
       this.shake = Math.max(this.shake, 0.035 + Math.min(0.06, groundSpeed * 0.002));
     }

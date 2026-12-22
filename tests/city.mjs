@@ -9,7 +9,7 @@ const vite = await createServer({
 });
 const load = path => vite.ssrLoadModule('/src/' + path + '.ts');
 try {
-  const { B, BLOCK_COLORS, isSolid, isFoliage } = await load('core/blocks');
+  const { B, BLOCK_COLORS, isSolid, isFoliage, isTree } = await load('core/blocks');
   const { CS, generateChunkData } = await load('core/worldgen');
   const { World } = await load('core/world');
   const { RepairManager } = await load('core/repair');
@@ -93,7 +93,44 @@ try {
   city.setBlock(CS, 65, CS, B.Lime);
   const corner = city.destroySphere(CS + 0.5, 65.5, CS + 0.5, 0.6);
   assert.deepEqual(corner.dirty, new Set(['1,1', '0,1', '1,0', '0,0']));
-  console.log('Checked city generation, UVs, cross-chunk damage, repair, falling signs, trees and waterfront.');
+  // The frame walks through trees and street furniture, never through a
+  // building, and takes a tree whole: no trunkless crown is left hanging.
+  const town = new World();
+  let felled = 0, lamps = 0;
+  for (let x = -40; x <= 60; x++) for (let z = 16; z <= 90; z++) {
+    const id = town.getBlock(x, 1, z);
+    if (id === B.Trunk || id === B.SakuraTrunk) {
+      const hit = town.crush(x + 0.5, 1.01, z + 0.5, 0.4, 3);
+      assert(hit && hit.tree && hit.count > 5);
+      felled++;
+      const seen = new Set();
+      for (let a = x - 9; a <= x + 9; a++) for (let b = z - 9; b <= z + 9; b++) for (let y = 3; y < 14; y++) {
+        const k = a + ',' + y + ',' + b;
+        if (seen.has(k) || !isFoliage(town.getBlock(a, y, b))) continue;
+        let rooted = false, n = 0;
+        const open = [[a, y, b]];
+        while (open.length) {
+          const [i, j, l] = open.pop(), key = i + ',' + j + ',' + l;
+          if (seen.has(key) || !isTree(town.getBlock(i, j, l))) continue;
+          seen.add(key);
+          n++;
+          if (!isFoliage(town.getBlock(i, j, l))) rooted = true;
+          if (n > 4000) { rooted = true; break; }
+          open.push([i + 1, j, l], [i - 1, j, l], [i, j + 1, l], [i, j - 1, l], [i, j, l + 1], [i, j, l - 1]);
+        }
+        assert(rooted, 'Blossom left hanging near ' + k);
+      }
+    } else if (id === B.Pole && town.getBlock(x, 7, z) === B.Lantern) {
+      const hit = town.crush(x + 0.5, 1.01, z + 0.5, 0.4, 3);
+      assert(hit && !hit.tree);
+      for (let y = 1; y <= 7; y++) assert.equal(town.getBlock(x, y, z), B.Air);
+      lamps++;
+    }
+  }
+  assert(felled > 10 && lamps > 0);
+  assert.equal(town.crush(sx + 0.5, 5.5, sz + 0.5, 1.7, 9.3), null);
+
+  console.log('Checked city generation, crushing, UVs, cross-chunk damage, repair, falling signs, trees and waterfront.');
 } finally {
   await vite.close();
 }

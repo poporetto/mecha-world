@@ -1,7 +1,7 @@
 // Chunk store + block queries + voxel destruction + DDA raycast.
 // Pure logic, no rendering — designed so it can run on any platform later.
 
-import { B, isSolid } from './blocks';
+import { B, isCloth, isFoliage, isFurniture, isSolid, isTree } from './blocks';
 import { CS, H, generateChunkData } from './worldgen';
 
 export interface RayHit {
@@ -109,6 +109,106 @@ export class World {
       }
     }
     return { count, ids, dirty, cx: px, cy: py, cz: pz };
+  }
+
+  /** A lamp's housing or a transformer: masonry by id, but only a post holds it. */
+  private onPost(x: number, y: number, z: number, id: number): boolean {
+    if (y > 10 || (id !== B.Roof && id !== B.Steel)) return false;
+    const under = this.getBlock(x, y - 1, z);
+    return under === B.Pole || under === B.BlockWall;
+  }
+
+  /**
+   * What a body this size flattens by being here. Null when something it
+   * cannot go through (a wall, a roof, a kerb) is in the way as well: trees
+   * and street furniture give, buildings do not.
+   *
+   * It takes the whole thing, not a body-shaped bite: a tree goes down trunk
+   * and crown, a lamp goes down with its head, so nothing is left hanging.
+   */
+  crush(px: number, py: number, pz: number, half: number, height: number, treesOnly = false):
+    { ids: number[]; count: number; dirty: Set<string>; tree: boolean } | null {
+    const hits: [number, number, number, number][] = [];
+    const x0 = Math.floor(px - half), x1 = Math.floor(px + half);
+    const y0 = Math.floor(py), y1 = Math.floor(py + height - 0.01);
+    const z0 = Math.floor(pz - half), z1 = Math.floor(pz + half);
+    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const id = this.getBlock(x, y, z);
+      if (!isSolid(id)) continue;
+      if (!isTree(id) && (treesOnly || !(isFurniture(id) || this.onPost(x, y, z, id)))) return null;
+      hits.push([x, y, z, id]);
+    }
+    if (!hits.length) return null;
+
+    const dirty = new Set<string>();
+    const ids: number[] = [];
+    let count = 0, tree = false;
+    const take = (x: number, y: number, z: number, id: number): void => {
+      this.setBlock(x, y, z, B.Air);
+      this.markDirty(x, z, dirty);
+      if (ids.length < 8) ids.push(id);
+      count++;
+    };
+    for (const [hx, hy, hz, hid] of hits) {
+      if (this.getBlock(hx, hy, hz) === B.Air) continue; // went with an earlier one
+      if (isTree(hid)) {
+        // the connected tree, bounded so one step in a grove fells one tree
+        tree = true;
+        const queue: [number, number, number][] = [[hx, hy, hz]];
+        const rim: [number, number, number][] = [];
+        while (queue.length && count < 420) {
+          const [x, y, z] = queue.pop()!;
+          const id = this.getBlock(x, y, z);
+          if (y < 1 || y >= H || !isTree(id)) continue;
+          if (Math.abs(x - hx) > 5 || Math.abs(z - hz) > 5) { rim.push([x, y, z]); continue; }
+          take(x, y, z, id);
+          queue.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
+        }
+        // Crowns grow into each other, so the cut can leave a slab of blossom
+        // with no trunk under it any more. That comes down as well.
+        const seen = new Set<string>();
+        for (const start of rim) {
+          const piece: [number, number, number, number][] = [];
+          const open: [number, number, number][] = [start];
+          let rooted = false;
+          while (open.length) {
+            const [x, y, z] = open.pop()!;
+            const k = x + ',' + y + ',' + z;
+            if (seen.has(k)) continue;
+            const id = this.getBlock(x, y, z);
+            if (!isTree(id)) continue;
+            seen.add(k);
+            if (!isFoliage(id) || piece.length > 400) { rooted = true; continue; }
+            piece.push([x, y, z, id]);
+            open.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
+          }
+          if (!rooted) for (const [x, y, z, id] of piece) take(x, y, z, id);
+        }
+        continue;
+      }
+      if (isCloth(hid)) {
+        // an awning tears off its frame around where it was caught
+        for (let x = hx - 2; x <= hx + 2; x++) for (let z = hz - 2; z <= hz + 2; z++) for (let y = hy - 1; y <= hy + 1; y++) {
+          if (isCloth(this.getBlock(x, y, z))) take(x, y, z, hid);
+        }
+        continue;
+      }
+      // a post: its whole column, with the housing and crossarm it carries
+      const fits = (y: number): boolean => {
+        const id = this.getBlock(hx, y, hz);
+        return isFurniture(id) || (y <= 10 && (id === B.Roof || id === B.Steel || id === B.Red));
+      };
+      let bottom = hy, top = hy;
+      while (bottom > 1 && fits(bottom - 1)) bottom--;
+      while (top < H - 1 && fits(top + 1)) top++;
+      for (let y = bottom; y <= top; y++) {
+        take(hx, y, hz, this.getBlock(hx, y, hz));
+        for (const [nx, nz] of [[hx + 1, hz], [hx - 1, hz], [hx, hz + 1], [hx, hz - 1]]) {
+          if (y > 5 && y <= 10 && this.getBlock(nx, y, nz) === B.Steel) take(nx, y, nz, B.Steel);
+        }
+      }
+    }
+    return { ids, count, dirty, tree };
   }
 
   // Structural collapse: after a destruction at (px,py,pz), find connected

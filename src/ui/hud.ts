@@ -202,7 +202,9 @@ export class Hud {
         .start { position:absolute; inset:0; background:linear-gradient(90deg,#02050bea 0%,#07101a99 49%,#02050bd9 100%),
                  linear-gradient(180deg,#02050a66,transparent 40%,#02050ad9),
                  url('${ASSET_BASE}title-screen.png') center/cover no-repeat; display:flex; flex-direction:column;
-                 align-items:center; justify-content:center; pointer-events:auto; cursor:pointer; overflow:hidden; }
+                 align-items:center; justify-content:center; pointer-events:auto; cursor:pointer; overflow:hidden;
+                 /* over the combat HUD, under the DEBUG button and story cards */
+                 z-index:34; }
         .start::before { content:''; position:absolute; inset:18px; border:1px solid #7fdcff25; pointer-events:none;
                          clip-path:polygon(0 0,19% 0,19% 1px,81% 1px,81% 0,100% 0,100% 100%,81% 100%,81% calc(100% - 1px),19% calc(100% - 1px),19% 100%,0 100%); }
         .start-shell { position:relative; display:flex; flex-direction:column; align-items:center; padding:44px 72px 36px;
@@ -802,6 +804,18 @@ export class Hud {
   }
 
   /**
+   * Say this next, whatever was still waiting. The line being spoken is let
+   * finish; everything queued behind it is about a moment that has passed.
+   */
+  sayNow(lines: { who: string; text: string }[]): void {
+    this.commsQueue.length = Math.min(this.commsQueue.length, this.commsOn ? 1 : 0);
+    if (this.commsOn) this.hurry = true;
+    this.commsQueue.push(...lines);
+  }
+  /** Cut the reading pause after the current line: something needs saying. */
+  private hurry = false;
+
+  /**
    * Advance the radio by one line. The campaign carries roughly fourteen
    * minutes of scripted dialogue and none of it could be hurried, which is
    * indefensible on a replay and painful on a first run if you already read
@@ -844,6 +858,7 @@ export class Hud {
   }
 
   clearComms(): void {
+    this.hurry = false;
     this.commsQueue.length = 0;
     this.typed = 0;
     this.holdT = 0;
@@ -914,8 +929,10 @@ export class Hud {
       // linger longer on longer lines so there is time to read
       this.holdT = 1.1 + line.text.length * 0.028;
     } else {
+      if (this.hurry) this.holdT = Math.min(this.holdT, 0.5);
       this.holdT -= dt;
       if (this.holdT <= 0) {
+        this.hurry = false;
         this.commsQueue.shift();
         this.commsOn = false;
         if (this.commsQueue.length === 0) box.classList.remove('show');
@@ -1169,6 +1186,9 @@ export class Hud {
    *                better part of an hour, so losing it to a closed tab is
    *                not something a player should ever have to discover.
    */
+  /** The title screen is up: the world waits behind it. */
+  titleOpen = false;
+
   showStart(
     onStart: () => void,
     isTouch = false,
@@ -1205,7 +1225,22 @@ export class Hud {
       </div>
       <div class="start-footer"><span>TA-01 · SYSTEM READY</span><span>NEO TOKYO DEFENCE FORCE</span></div>
     `;
-    const begin = (fn: () => void) => { el.remove(); fn(); };
+    this.titleOpen = true;
+    // every later card says "press space", so the first one listens to it too;
+    // with a run to continue, that is what the key does
+    const onKey = (e: KeyboardEvent) => {
+      if (!this.titleOpen) { window.removeEventListener('keydown', onKey, true); return; }
+      if (e.code !== 'Space' && e.code !== 'Enter') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      begin(resume ? resume.onResume : onStart);
+    };
+    window.addEventListener('keydown', onKey, true);
+    const begin = (fn: () => void) => {
+      window.removeEventListener('keydown', onKey, true);
+      this.dismissStart();
+      fn();
+    };
     if (resume) {
       el.querySelector('#go-resume')!.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1222,6 +1257,7 @@ export class Hud {
   }
 
   dismissStart(): void {
+    this.titleOpen = false;
     this.root.querySelector('.start')?.remove();
   }
 

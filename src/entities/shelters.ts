@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { SHELTER_SITES } from '../core/worldgen';
 
 const MAX_HP = 100;
-const THREAT_RANGE = 46;   // a kaiju this close is attacking the shelter
+export const THREAT_RANGE = 46;   // a kaiju this close is attacking the shelter
 const DPS = 5.2;           // integrity lost per second while it stands there
 const DRONE_RANGE = 26;
 const DRONE_DPS = 1.6;

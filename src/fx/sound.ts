@@ -408,6 +408,23 @@ class Sfx {
     if (on) this.warningPulse();
   }
 
+  /** Something giving way underfoot: a tree's crack and rustle, or a post. */
+  crunch(tree: boolean): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime, dur = tree ? 0.34 : 0.14;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(dur);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = tree ? 0.7 : 3;
+    f.frequency.setValueAtTime(tree ? 2600 : 1500, t);
+    f.frequency.exponentialRampToValueAtTime(tree ? 700 : 420, t + dur);
+    const g = ctx.createGain();
+    this.env(g, t, tree ? 0.2 : 0.16, dur);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t);
+  }
+
   footstep(weight = 1): void {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;
