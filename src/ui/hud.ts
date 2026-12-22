@@ -93,6 +93,16 @@ export class Hud {
         .hud-fill { height:100%; background:linear-gradient(90deg,#26e0a8,#7fdcff); transition:width .15s; }
         .boss { position:absolute; top:20px; left:50%; transform:translateX(-50%); width:min(590px,58vw); display:none; text-align:center;
                 padding:9px 22px 10px; background:linear-gradient(90deg,transparent,#080b14dd 15%,#080b14dd 85%,transparent); }
+        /* The objective names the ward under attack and what is left of it, and
+           the boss bar used to sit on top of that for the whole fight. */
+        .fight .obj { top:104px; }
+        /* Below this the centred bar reaches back over the pilot's own. It
+           takes the room between the health panel and the dodge button. */
+        @media (max-width:1190px) {
+          #hud:not(.tc-on) .boss { left:310px; right:112px; width:auto; transform:none; padding:9px 14px 10px; }
+          #hud:not(.tc-on) .boss-name { letter-spacing:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          #hud:not(.tc-on) .boss-state { letter-spacing:1.5px; white-space:nowrap; }
+        }
         .boss-name { color:#ffd0d0; font-size:14px; letter-spacing:6px; margin-bottom:5px; text-shadow:0 1px 4px #000; }
         .boss-state { min-height:14px; margin-top:5px; color:#ffb4c0; font-size:9px;
                       letter-spacing:3px; text-shadow:0 1px 3px #000; }
@@ -164,7 +174,7 @@ export class Hud {
                           background:radial-gradient(circle,transparent 54%,#8d001733 100%);
                           transition:opacity .3s; }
         .critical-state.on { animation:criticalPulse 1.05s ease-in-out infinite; }
-        .critical-label { position:absolute; left:24px; top:43px; color:#ff8b9e; font-size:9px;
+        .critical-label { position:absolute; left:38px; top:71px; color:#ff8b9e; font-size:9px;
                           letter-spacing:3px; opacity:0; text-shadow:0 0 8px #ff2049; }
         .critical-label.on { opacity:1; animation:criticalText .7s ease-in-out infinite alternate; }
         @keyframes criticalPulse { 0%,100% { opacity:.24; } 50% { opacity:.62; } }
@@ -461,7 +471,7 @@ export class Hud {
                 text-shadow:0 1px 3px #000; letter-spacing:.5px; }
         .perf.on { display:block; }
         .perf b { color:#ffd06a; font-weight:400; }
-        .scorebox { position:absolute; left:36px; top:84px; }
+        .scorebox { position:absolute; left:36px; top:88px; }
         .score-wave { color:#ffd0a0; font-size:12px; letter-spacing:3px; text-shadow:0 1px 3px #000; }
         .score-val { color:#fff; font-size:32px; font-weight:700; letter-spacing:2px; line-height:1.1;
                      text-shadow:0 0 12px #39e6e0aa, 0 2px 4px #000; font-variant-numeric:tabular-nums; }
@@ -476,6 +486,9 @@ export class Hud {
         .debug-btn { display:none; position:absolute; right:24px; top:326px; pointer-events:auto; cursor:pointer; z-index:35;
                      color:#ffd86a; background:#17150dcc; border:1px solid #ffd86a99;
                      border-radius:4px; padding:7px 10px; font-size:9px; letter-spacing:2px; }
+        /* the pause menu's settings reach this far across; step aside for them */
+        .paused .debug-btn { top:18px; }
+        .paused .debug-panel { top:52px; right:24px; }
         .debug-btn:hover { background:#3a3213; box-shadow:0 0 14px #ffd86a55; }
         /* The radar occupies right:24 top:150 through 318. Both this and the
            debug button were sitting inside that box and drawing over it. They
@@ -700,6 +713,7 @@ export class Hud {
   setPaused(on: boolean, stats?: { score: number; wave: number; deaths: number }): void {
     const el = document.getElementById('pause')!;
     el.classList.toggle('open', on);
+    this.root.classList.toggle('paused', on);
     if (on && stats) {
       document.getElementById('pause-stats')!.innerHTML =
         `SCORE <b>${stats.score.toLocaleString()}</b> &nbsp;·&nbsp; WAVE <b>${stats.wave}</b> &nbsp;·&nbsp; LOSSES <b>${stats.deaths}</b>`;
@@ -1158,6 +1172,9 @@ export class Hud {
     el.classList.remove('show');
     void el.offsetWidth;
     el.classList.add('show');
+    this.introUntil = performance.now() + 2800;
+    this.toastTimer = 0;
+    this.toastEl.style.opacity = '0';
   }
 
   private rangedLabel = 'RIFLE';
@@ -1300,6 +1317,7 @@ export class Hud {
 
   showBoss(name: string): void {
     this.bossWrap.style.display = 'block';
+    this.root.classList.add('fight');
     this.bossName.textContent = '⚠ ' + name + ' ⚠';
   }
 
@@ -1325,14 +1343,20 @@ export class Hud {
   }
 
   hideBoss(): void {
+    this.root.classList.remove('fight');
     this.bossWrap.style.display = 'none';
   }
 
   /** Set while a debug chapter jump replays ten unlocks in one frame. */
   suppressToasts = false;
 
+  /** A kaiju's name has the middle of the screen until this moment. */
+  private introUntil = 0;
+  private heldToast: [string, string, number] | null = null;
+
   toast(title: string, sub: string, seconds = 3.5): void {
     if (this.suppressToasts) return;
+    if (performance.now() < this.introUntil) { this.heldToast = [title, sub, seconds]; return; }
     (document.getElementById('toast-h')!).textContent = title;
     (document.getElementById('toast-p')!).textContent = sub;
     this.toastEl.style.opacity = '1';
@@ -1368,6 +1392,11 @@ export class Hud {
 
   update(dt: number): void {
     this.updateComms(dt);
+    if (this.heldToast && performance.now() >= this.introUntil) {
+      const held = this.heldToast;
+      this.heldToast = null;
+      this.toast(...held);
+    }
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.style.opacity = '0';

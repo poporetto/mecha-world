@@ -12,6 +12,7 @@ npm install
 npm run dev      # http://localhost:5173
 npm run build    # production bundle in docs/
 node tests/models.mjs
+node tests/city.mjs
 ```
 
 ## Reviewing the models
@@ -30,12 +31,17 @@ of another boss. Support models use `?unit=` with `Ally`, `Digger`, `Tank`,
 
 | Input | Action |
 | --- | --- |
-| WASD | move (SHIFT to boost) |
-| Mouse | camera (click canvas to lock cursor) |
-| Space | jump — **hold to fly** once Rocket Boots are unlocked |
-| Left click | light saber swing |
-| Right click / F | laser cannon |
-| E (hold) | plasma beam — unlocked by defeating the kaiju |
+| WASD / arrows | move (A is attack, so strafe left on the arrow key) |
+| SHIFT | tap to dodge, hold to boost |
+| Mouse | camera (click the canvas to lock the cursor; Esc releases it and pauses) |
+| Space | jump — hold to fly on the rocket boots; also deploys from the title |
+| A / left click | attack with the selected weapon — **hold to chain** the saber |
+| E (hold) | charge the rifle; the plasma beam once Gorgosaur is down |
+| 1-6 | choose a weapon |
+| L / Tab | lock on |
+
+Terra-Armor walks through trees, lamps, awnings and garden walls. Buildings
+have to be cut down.
 
 ## Progression
 
