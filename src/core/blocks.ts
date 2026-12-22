@@ -146,6 +146,11 @@ BLOCK_COLORS[B.Karaoke] = 0xffffff;
 BLOCK_COLORS[B.Dentist] = 0xffffff;
 BLOCK_COLORS[B.Izakaya] = 0xffffff;
 
+/** How far a block throws light onto the street around it, in blocks. */
+export function lampReach(id: number): number {
+  return id === B.Lantern ? 11 : id === B.Shop ? 6 : id === B.Vending || id === B.NeonCyan ? 5 : 0;
+}
+
 export function isFoliage(id: number): boolean {
   return id === B.Leaves || id === B.Sakura || id === B.Lime;
 }

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { B, BLOCK_COLORS, isFoliage } from '../core/blocks';
 import { hash3 } from '../core/noise';
 import { CS, H } from '../core/worldgen';
-import { World } from '../core/world';
+import { LIT_HEIGHT, World } from '../core/world';
 
 import { faceUV, printed } from './cityAtlas';
 
@@ -165,12 +165,36 @@ function roundCrown(index: number, o: number): void {
   N[o] = -x / len; N[o + 1] = -y / len; N[o + 2] = -z / len;
 }
 
+// Lamplight on the chunk's block corners. Every lamp in reach, neighbours'
+// included, is added into this once, and each street-level vertex reads it.
+const LW = CS + 1, LH = LIT_HEIGHT + 10;
+const LAMP = new Float32Array(LW * LW * LH);
+function lightStreet(world: World, cx: number, cz: number): void {
+  LAMP.fill(0);
+  const ox = cx * CS, oz = cz * CS;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const lamps = world.lampsIn(cx + dx, cz + dz);
+    for (let n = 0; n < lamps.length; n += 4) {
+      const x = lamps[n] + 0.5 - ox, y = lamps[n + 1] + 0.5, z = lamps[n + 2] + 0.5 - oz, r = lamps[n + 3];
+      if (x < -r || z < -r || x > CS + r || z > CS + r) continue;
+      const x0 = Math.max(0, Math.ceil(x - r)), x1 = Math.min(CS, Math.floor(x + r));
+      const y0 = Math.max(0, Math.ceil(y - r)), y1 = Math.min(LH - 1, Math.floor(y + r));
+      const z0 = Math.max(0, Math.ceil(z - r)), z1 = Math.min(CS, Math.floor(z + r));
+      for (let j = y0; j <= y1; j++) for (let k = z0; k <= z1; k++) for (let i = x0; i <= x1; i++) {
+        const f = 1 - ((i - x) ** 2 + (j - y) ** 2 + (k - z) ** 2) / (r * r);
+        if (f > 0) LAMP[(j * LW + k) * LW + i] += f * f;
+      }
+    }
+  }
+}
+
 const ring = new Uint8Array(8);
 const ao = new Float32Array(4);
 
 export function buildChunkGeometry(world: World, cx: number, cz: number): THREE.BufferGeometry | null {
   const chunk = world.getChunk(cx, cz);
   fillPad(world, cx, cz, chunk);
+  lightStreet(world, cx, cz);
   const ox = cx * CS, oz = cz * CS;
   let faces = 0;
 
@@ -224,9 +248,12 @@ export function buildChunkGeometry(world: World, cx: number, cz: number): THREE.
             if (crown) roundCrown(p + delta(v[0], v[1], v[2]), o);
             const a = ao[k];
             C[o] = r * a; C[o + 1] = g * a; C[o + 2] = b * a;
+            // Plain surfaces carry their lamplight in the same number, kept
+            // under the half that would make it read as the next code up.
             G[base + k] = bright ? 1 : id === B.WindowLit ? 2 :
               water || puddle ? -2 : id === B.Window || id === B.Glass ? -1 :
-              id >= B.Hangar || id === B.Vending ? 3 : 0;
+              id >= B.Hangar || id === B.Vending ? 3 :
+              y + v[1] < LH ? Math.min(0.45, LAMP[((y + v[1]) * LW + lz + v[2]) * LW + lx + v[0]] * 0.45) : 0;
           }
           // Split each quad along the diagonal that keeps the darker corner on
           // it. Always splitting 0-2 makes AO show a hard triangular crease

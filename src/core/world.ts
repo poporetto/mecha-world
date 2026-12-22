@@ -1,7 +1,7 @@
 // Chunk store + block queries + voxel destruction + DDA raycast.
 // Pure logic, no rendering — designed so it can run on any platform later.
 
-import { B, isCloth, isFoliage, isFurniture, isSolid, isTree } from './blocks';
+import { B, isCloth, isFoliage, isFurniture, isSolid, isTree, lampReach } from './blocks';
 import { CS, H, generateChunkData } from './worldgen';
 
 export interface RayHit {
@@ -16,6 +16,9 @@ export interface DestroyResult {
   dirty: Set<string>;
   cx: number; cy: number; cz: number;
 }
+
+/** Lamps above this are signs on a skyline, not light on a street. */
+export const LIT_HEIGHT = 26;
 
 export class World {
   chunks = new Map<string, Uint8Array>();
@@ -52,7 +55,40 @@ export class World {
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
     const c = this.getChunk(cx, cz);
     const lx = x - cx * CS, lz = z - cz * CS;
-    c[(y * CS + lz) * CS + lx] = id;
+    const i = (y * CS + lz) * CS + lx;
+    // A lamp going out, or coming back, darkens ground well past the blocks
+    // around it, so every chunk its light reached has to be redrawn.
+    const reach = Math.max(lampReach(c[i]), lampReach(id));
+    c[i] = id;
+    if (!reach || y >= LIT_HEIGHT) return;
+    this.lamps.delete(this.key(cx, cz));
+    for (const dx of [-reach, 0, reach]) for (const dz of [-reach, 0, reach]) {
+      this.relit.add(this.key(Math.floor((x + dx) / CS), Math.floor((z + dz) / CS)));
+    }
+  }
+
+  /** Chunks whose lamplight has changed since the streamer last asked. */
+  readonly relit = new Set<string>();
+  private lamps = new Map<string, number[]>();
+
+  /**
+   * Everything in a chunk that lights the street, as x, y, z, reach in world
+   * blocks. Shop fronts are a whole wall of glass; one pane in three speaks
+   * for them.
+   */
+  lampsIn(cx: number, cz: number): number[] {
+    const key = this.key(cx, cz);
+    let list = this.lamps.get(key);
+    if (list) return list;
+    list = [];
+    const c = this.getChunk(cx, cz);
+    for (let y = 1, i = CS * CS; y < LIT_HEIGHT; y++) for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++, i++) {
+      const reach = lampReach(c[i]);
+      if (!reach || (c[i] === B.Shop && (y !== 2 || (lx + lz) % 3))) continue;
+      list.push(cx * CS + lx, y, cz * CS + lz, reach);
+    }
+    this.lamps.set(key, list);
+    return list;
   }
 
   // The AO and crown stencils also sample the diagonal chunk at corners.

@@ -322,6 +322,7 @@ export class Game {
     this.scene.background = new THREE.Color(0xa5d5f5);
     // fog is set from the real view distance once chunks exist, below
     this.scene.fog = new THREE.Fog(0xc3e4f8, 165, 420);
+    // colours and strengths are the sky's to set, every frame
     this.hemi = new THREE.HemisphereLight(0xe6f6ff, 0x8a9a86, 1.25);
     this.sun = new THREE.DirectionalLight(0xfff4dd, 1.35);
     this.sun.position.set(0.6, 1, 0.35);
@@ -3248,7 +3249,12 @@ export class Game {
     // odd hidden frame so shaders are compiled before the first real one.
     if (this.hud.titleOpen) {
       this.chunks.update(this.player.pos.x, this.player.pos.z);
-      if (this.titleFrames++ % 30 === 0) this.post.render(0);
+      if (this.titleFrames++ % 30 === 0) {
+        // posed properly, because the prologue card shows it through
+        this.updateSky(0);
+        this.updateCamera(0);
+        this.post.render(0);
+      }
       return;
     }
     // slow-motion scales the whole simulation; its own timer uses raw time
@@ -3535,15 +3541,58 @@ export class Game {
       }
     }
 
+    this.updateSky(dt);
+    // Actors spawn and despawn all fight long (bosses, airliners, the wing,
+    // support frames). Flagging them as shadow casters is a flag write, so a
+    // sweep every second and a half is cheaper than hooking every spawn site.
+    this.shadowSweepT -= dt;
+    if (this.sunShadow.enabled && this.shadowSweepT <= 0) {
+      this.shadowSweepT = 1.5;
+      castShadows(this.player.model.group);
+      rimLight(this.player.model.group);
+      for (const root of this.monster?.roots() ?? []) {
+        castShadows(root);
+        rimLight(root);
+      }
+      for (const g of [this.planes.group, this.defenseWing.group, this.ally.group, this.tank.group, this.digger.group]) {
+        castShadows(g, false);
+      }
+    }
+    this.updateChatter(dt);
+    this.updateRadar();
+    this.hud.setHP(this.player.hp / this.player.maxHp);
+    this.hud.update(dt);
+    this.updateSupportArrivals();
+
+    this.updateCamera(rawDt);
+    this.updateTargetLock();
+    // The lens takes the game's existing impact signals — the punch-in zoom
+    // and anything above a moderate shake — so every heavy hit that already
+    // moves the camera also shudders the image, with no new call sites.
+    if (!this.settings.reducedMotion) {
+      this.post.impact(Math.max(this.impactZoom - 0.2, (this.shake - 0.6) * 0.8));
+    }
+    this.post.render(rawDt);
+    if (frameStart) this.samplePerf(performance.now() - frameStart, rawDt);
+  }
+
+  /** Sky, fog, sun and street lights for this moment of the day. */
+  private updateSky(dt: number): void {
     // day/night cycle drives sky, fog and lights
     // how far into the seam the player currently is — drives the whole look
     this.corruption = corruptionAt(this.player.pos.x, this.player.pos.z);
     const skyState = this.sky.update(dt, this.time, this.player.pos, this.camera, this.corruption);
     (this.scene.background as THREE.Color).copy(skyState.skyColor);
     (this.scene.fog as THREE.Fog).color.copy(skyState.fogColor);
-    RIM_COLOR.value.copy(skyState.skyColor).lerp(_white, 0.35);
+    // Rim light is the sky's light, not the sky's colour: overhead goes nearly
+    // black at night, and a rim that went with it left every kaiju a hole in
+    // the skyline. Moonlight has to edge them harder than daylight does.
+    RIM_COLOR.value.copy(skyState.fillColor).multiplyScalar(1 + skyState.night * 0.9);
     this.sun.intensity = skyState.sunIntensity;
     this.hemi.intensity = skyState.hemiIntensity;
+    this.sun.color.copy(skyState.sunColor);
+    this.hemi.color.copy(skyState.fillColor);
+    this.hemi.groundColor.copy(skyState.groundColor);
     // Key/fill balance. The sky's numbers were tuned with no shadows, and on
     // a horizontal surface the sun delivered less light than the hemisphere
     // fill did — which is the flat look: nothing is in shadow because the sun
@@ -3562,40 +3611,10 @@ export class Game {
       this.sun.target.position.set(0, 0, 0);
       this.sun.position.copy(skyState.sunDir);
     }
-    // Actors spawn and despawn all fight long (bosses, airliners, the wing,
-    // support frames). Flagging them as shadow casters is a flag write, so a
-    // sweep every second and a half is cheaper than hooking every spawn site.
-    this.shadowSweepT -= dt;
-    if (this.sunShadow.enabled && this.shadowSweepT <= 0) {
-      this.shadowSweepT = 1.5;
-      castShadows(this.player.model.group);
-      rimLight(this.player.model.group);
-      for (const root of this.monster?.roots() ?? []) {
-        castShadows(root);
-        rimLight(root);
-      }
-      for (const g of [this.planes.group, this.defenseWing.group, this.ally.group, this.tank.group, this.digger.group]) {
-        castShadows(g, false);
-      }
-    }
     // switch the city lights on as the sun goes down
-    this.chunks.nightAmount.value = Math.max(0, Math.min(1, 1 - skyState.sunIntensity / 0.75));
-    this.updateChatter(dt);
-    this.updateRadar();
-    this.hud.setHP(this.player.hp / this.player.maxHp);
-    this.hud.update(dt);
-    this.updateSupportArrivals();
-
-    this.updateCamera(rawDt);
-    this.updateTargetLock();
-    // The lens takes the game's existing impact signals — the punch-in zoom
-    // and anything above a moderate shake — so every heavy hit that already
-    // moves the camera also shudders the image, with no new call sites.
-    if (!this.settings.reducedMotion) {
-      this.post.impact(Math.max(this.impactZoom - 0.2, (this.shake - 0.6) * 0.8));
-    }
-    this.post.render(rawDt);
-    if (frameStart) this.samplePerf(performance.now() - frameStart, rawDt);
+    this.chunks.nightAmount.value = skyState.night;
+    this.chunks.skyTint.value.copy(skyState.fillColor);
+    this.chunks.horizon.value.copy(skyState.fogColor);
   }
 
   /**

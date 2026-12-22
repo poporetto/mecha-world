@@ -12,12 +12,31 @@ const CYCLE = 300; // seconds for a full day
 const RIFT_SKY = new THREE.Color(0x1a0f2b);
 const RIFT_FOG = new THREE.Color(0x3a1f52);
 const _WHITE = new THREE.Color(0xffffff);
-const DAY_SKY = new THREE.Color(0x329cde);
-const DAY_FOG = new THREE.Color(0xb9eafb);
-const DUSK_SKY = new THREE.Color(0xf2b48c);
-const DUSK_FOG = new THREE.Color(0xf6cba4);
-const NIGHT_SKY = new THREE.Color(0x101832);
-const NIGHT_FOG = new THREE.Color(0x1b2544);
+/**
+ * The day, keyed on the height of the sun (sine of its elevation).
+ *
+ * Overhead and horizon are keyed apart because that is what an evening is:
+ * the sky above stays blue while the edge of it burns. They used to share one
+ * dusk colour, and blending the whole sky from blue to orange goes straight
+ * through grey, so the best light of the day was the colour of cardboard.
+ * Each step here sits next to its neighbours on the way round, never across.
+ *
+ * `key` is the light the sun or moon throws, `fill` the light off the sky and
+ * `glow` the air lit up around a low sun, which outlasts the sun itself.
+ */
+const HOURS = [
+  { at: -0.34, zenith: 0x0a1130, horizon: 0x1e2b55, key: 0x9fbaff, fill: 0x8193e2, ground: 0x2b3357, glow: 0x000000 },
+  { at: -0.14, zenith: 0x17265e, horizon: 0x4c5190, key: 0x9fbaff, fill: 0x9a90dc, ground: 0x3b3a63, glow: 0xc0563e },
+  { at: -0.02, zenith: 0x3d59a8, horizon: 0xe28d80, key: 0xff7c48, fill: 0xd9b0bf, ground: 0x7d6a72, glow: 0xff7a3c },
+  { at: 0.09, zenith: 0x4582c6, horizon: 0xf8c195, key: 0xffa95c, fill: 0xf0d2c4, ground: 0x94866f, glow: 0xffa04c },
+  { at: 0.21, zenith: 0x3b92d5, horizon: 0xfbe5c4, key: 0xffdca6, fill: 0xf4e6d8, ground: 0x90937c, glow: 0xb38a50 },
+  { at: 0.37, zenith: 0x329cde, horizon: 0xb9eafb, key: 0xfff4dd, fill: 0xe6f6ff, ground: 0x8a9a86, glow: 0x2a2820 },
+].map((h) => ({
+  at: h.at, zenith: new THREE.Color(h.zenith), horizon: new THREE.Color(h.horizon),
+  key: new THREE.Color(h.key), fill: new THREE.Color(h.fill), ground: new THREE.Color(h.ground),
+  glow: new THREE.Color(h.glow),
+}));
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 /**
  * A cumulus built out of cubes on a lattice, the way a voxel game would draw
@@ -122,9 +141,15 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 export interface SkyState {
+  /** Toward whatever is lighting the city: the sun, or the moon after it. */
   sunDir: THREE.Vector3;
   sunIntensity: number;
   hemiIntensity: number;
+  sunColor: THREE.Color;
+  fillColor: THREE.Color;
+  groundColor: THREE.Color;
+  /** 0 by day, 1 once the street lights are on. */
+  night: number;
   skyColor: THREE.Color;
   fogColor: THREE.Color;
 }
@@ -149,11 +174,15 @@ interface Bird {
 const _sky = new THREE.Color();
 const _fog = new THREE.Color();
 
-// The horizon follows the same day, dusk and rift colours as the fog.
+const _sunAt = new THREE.Vector3(0, 1, 0);
+const _glow = new THREE.Color();
+
+// The horizon follows the same day, dusk and rift colours as the fog, and the
+// air on the sun's side of it lights up as the sun goes down through it.
 function paintedSky() {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sky: { value: _sky }, haze: { value: _fog } },
+    uniforms: { sky: { value: _sky }, haze: { value: _fog }, sun: { value: _sunAt }, glow: { value: _glow } },
     vertexShader: `
       varying vec3 ray;
       void main() {
@@ -161,12 +190,16 @@ function paintedSky() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
-      uniform vec3 sky, haze;
+      uniform vec3 sky, haze, sun, glow;
       varying vec3 ray;
       void main() {
         vec3 d = normalize(ray);
         vec3 color = mix(haze, sky, smoothstep(-0.06, 0.64, d.y));
-        gl_FragColor = vec4(color, 1.);
+        float near = max(dot(d, sun), 0.);
+        color += glow * (0.55 * pow(near, 3.) * exp(-abs(d.y) * 5.) + 0.4 * pow(near, 30.));
+        // a grain of noise, or a slow evening gradient shows its steps
+        color += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 200.;
+        gl_FragColor = vec4(max(color, 0.), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -180,7 +213,9 @@ export class Sky {
   private dome = paintedSky();
   group = new THREE.Group();
   private sun: THREE.Group;
-  private fuji: THREE.Group;
+  private fuji: THREE.Mesh;
+  private fujiLight = { value: new THREE.Color() };
+  private fujiFill = { value: new THREE.Color() };
   private rift: THREE.Group;
   /**
    * A second, smaller tear that opens over the city during a breach. The main
@@ -219,82 +254,88 @@ export class Sky {
     sunDir: new THREE.Vector3(0.6, 1, 0.35).normalize(),
     sunIntensity: 1.3,
     hemiIntensity: 1.2,
+    sunColor: new THREE.Color(0xfff4dd),
+    fillColor: new THREE.Color(0xe6f6ff),
+    groundColor: new THREE.Color(0x8a9a86),
+    night: 0,
     skyColor: _sky,
     fogColor: _fog,
   };
 
-  // A distant snow-capped cone that rides with the player, so it always sits
-  // on the horizon well beyond the fog rather than being a place you reach.
-  private buildFuji(): THREE.Group {
-    const g = new THREE.Group();
-    const ROCK = 0x6d7fa0;   // hazy blue-grey at distance
-    const SNOW = 0xf2f7ff;
-    const STEPS = 15;
-    const H = 250, R = 400;
-    for (let i = 0; i < STEPS; i++) {
-      const t = i / STEPS;
-      const y = t * H;
-      const r = R * (1 - t) * (1 - t * 0.15);
-      const band = H * (1 / STEPS) + 1;
-      const snowy = t > 0.68;
-      const mat = new THREE.MeshBasicMaterial({
-        color: snowy ? SNOW : ROCK, fog: false,
-        transparent: true, opacity: 0.92,
-      });
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r, band, 7, 1), mat);
-      ring.position.y = y + band / 2;
-      g.add(ring);
-    }
-    // shallow crater notch at the summit
-    const crater = new THREE.Mesh(
-      new THREE.CylinderGeometry(R * 0.12, R * 0.16, 10, 7),
-      new THREE.MeshBasicMaterial({ color: 0xd8e2f0, fog: false })
-    );
-    crater.position.y = H + 2;
-    g.add(crater);
-
-    // A bank of cloud around the base. Fuji is pinned at y=-168 so its cone
-    // reads correctly from the ground, but once the player is flying they can
-    // see where it meets the sea and it looks like it is standing in the
-    // water. Cloud hides the join the way haze does in every photograph of it.
-    const cloudMat = () => new THREE.MeshBasicMaterial({
-      color: 0xf2f6fb, fog: false, transparent: true, opacity: 0.85, depthWrite: false,
-      vertexColors: true,
-    });
-    // The bank should thin out downwards rather than stop at a flat underside:
-    // cloud sitting on a mountain's skirt dissolves into the haze below it.
-    const underFade = (t: number) => Math.min(1, Math.pow(Math.max(0, t), 1.35) * 1.25 + 0.04);
-    const CELL = R * 0.045;
-    const bank = (i: number, count: number, phase: number, y: number, rad: number, span: number, seed: number) => {
-      const a2 = (i / count) * Math.PI * 2 + phase;
-      const rr = R * rad;
-      const lobes = [];
-      const n = 3;
-      for (let l = 0; l < n; l++) {
-        const mid = 1 - Math.abs(l - (n - 1) / 2) / n;
-        lobes.push({
-          x: (l - (n - 1) / 2) * span * 0.8, y: mid * span * 0.16, z: Math.sin(i + l) * span * 0.12,
-          rx: span * 0.55, ry: span * (0.16 + mid * 0.12), rz: span * 0.30,
-        });
-      }
-      const m = voxelCloud(CELL, lobes, cloudMat(), seed + i, underFade);
-      m.position.set(Math.sin(a2) * rr, y, Math.cos(a2) * rr);
-      m.rotation.y = -a2;
-      g.add(m);
+  /**
+   * Fuji. It rides with the player, so it always stands on the horizon beyond
+   * the fog rather than being a place you reach.
+   *
+   * It was a stack of cylinders with a collar of cloud to hide the foot, and
+   * the cloud was the colour of the sky: from most angles it bit straight
+   * through the slopes and left the mountain cut off square with a loose
+   * piece hanging beside it. This is one surface, stepped in the city's own
+   * voxels, on the long concave sweep the real one has. The foot needs no
+   * hiding because it is not there: the air thickens down the slope until the
+   * mountain is exactly the colour of the horizon it stands on.
+   */
+  private buildFuji(): THREE.Mesh {
+    const H = 270, R = 560, CELL = 14, STEP = 7;
+    const n = Math.ceil(R / CELL);
+    const wobble = (a: number, f: number, p: number) => Math.sin(a * f + p) * 0.6 + Math.sin(a * f * 2.3 + p * 1.7) * 0.4;
+    const height = (i: number, j: number): number => {
+      const x = i * CELL, z = j * CELL, r = Math.hypot(x, z) / R;
+      if (r >= 1) return 0;
+      const a = Math.atan2(z, x);
+      const sweep = (Math.exp(-2.5 * r) - Math.exp(-2.5)) / (1 - Math.exp(-2.5));
+      // gullies deepen down the flank and vanish at the crater and the foot
+      const gully = wobble(a, 9, 1.3) * 9 * Math.sin(Math.min(1, r * 2.6) * Math.PI * 0.5) * (1 - r);
+      const top = H * 0.9 + wobble(a, 3, 0.4) * 5;
+      return Math.max(0, Math.round(Math.min(top, H * sweep + gully) / STEP) * STEP);
     };
-    // Both bands sit down on the skirt — the mountain is 250 tall, so anything
-    // above ~50 hangs across the cone instead of collaring its foot. The
-    // radius tracks the cone: at this height it is still close to full width.
-    for (let i = 0; i < 22; i++) {
-      bank(i, 22, Math.sin(i * 3.1) * 0.18, 34 + Math.sin(i * 1.3) * 9,
-           0.93 + Math.sin(i * 2.3) * 0.07, R * 0.30, 11);
+    const pos: number[] = [], nor: number[] = [], col: number[] = [];
+    const rock = new THREE.Color(0x5d6f9c), scree = new THREE.Color(0x8691b4), snow = new THREE.Color(0xf7faff);
+    const c = new THREE.Color();
+    const quad = (v: number[][], nx: number, ny: number, nz: number, h: number, a: number) => {
+      // the snow line drops down the gullies in tongues
+      const line = H * (0.56 + wobble(a, 7, 0.6) * 0.1);
+      c.copy(rock).lerp(scree, clamp01(h / H * 1.3 - 0.35));
+      if (h > line) c.copy(snow);
+      for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...v[k]); nor.push(nx, ny, nz); col.push(c.r, c.g, c.b); }
+    };
+    // Only ever seen from the city's side, south and east of it, so the two
+    // far faces of every step are left out.
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const h = height(i, j);
+      if (h <= 0) continue;
+      const x = i * CELL, z = j * CELL, X = x + CELL, Z = z + CELL, a = Math.atan2(z, x);
+      quad([[x, h, z], [x, h, Z], [X, h, Z], [X, h, z]], 0, 1, 0, h, a);
+      const e = height(i + 1, j), s2 = height(i, j + 1);
+      if (e < h) quad([[X, e, z], [X, h, z], [X, h, Z], [X, e, Z]], 1, 0, 0, h, a);
+      if (s2 < h) quad([[X, s2, Z], [X, h, Z], [x, h, Z], [x, s2, Z]], 0, 0, 1, h, a);
     }
-    // a second, lower and wider band so the waterline is fully occluded
-    for (let i = 0; i < 16; i++) {
-      bank(i, 16, 0.4, 12 + Math.sin(i * 2.1) * 6, 1.07 + Math.sin(i * 1.9) * 0.08, R * 0.38, 57);
-    }
-    g.renderOrder = -1;
-    return g;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      vertexColors: true, fog: false,
+      uniforms: { haze: { value: _fog }, sun: { value: this.state.sunDir }, light: this.fujiLight, fill: this.fujiFill },
+      vertexShader: `
+        varying vec3 vTint, vN; varying float vUp;
+        void main() {
+          vTint = color; vN = normal; vUp = position.y / ${H.toFixed(1)};
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        uniform vec3 haze, sun, light, fill;
+        varying vec3 vTint, vN; varying float vUp;
+        void main() {
+          vec3 lit = vTint * (fill * (0.75 + 0.25 * vN.y) + light * max(dot(normalize(vN), sun), 0.));
+          vec3 color = mix(haze, lit, 0.82 * smoothstep(0.1, 0.5, vUp));
+          gl_FragColor = vec4(color, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    mesh.renderOrder = -5;
+    mesh.frustumCulled = false;
+    return mesh;
   }
 
   /**
@@ -375,7 +416,7 @@ glow(new THREE.MeshBasicMaterial({
     // player, so they never resolve into a pattern you can walk out of, and
     // kept as one Points draw call. Voxel-flavoured: no size attenuation, so
     // each one is a crisp screen-space square rather than a soft blob.
-    const STARS = 520;
+    const STARS = 900;
     const starPos = new Float32Array(STARS * 3);
     const starSize = new Float32Array(STARS);
     for (let i = 0; i < STARS; i++) {
@@ -383,24 +424,28 @@ glow(new THREE.MeshBasicMaterial({
       const u = Math.random(), v = Math.random() * 0.92 + 0.06;
       const az = u * Math.PI * 2;
       const el = Math.acos(1 - v);       // 0 at the zenith
-      const r = 900;
+      const r = 1170; // beyond the mountain, inside the dome
       starPos[i * 3] = Math.sin(el) * Math.cos(az) * r;
       starPos[i * 3 + 1] = Math.cos(el) * r;
       starPos[i * 3 + 2] = Math.sin(el) * Math.sin(az) * r;
       // a handful of bright ones so the field has structure
-      starSize[i] = Math.random() < 0.08 ? 3.4 : 1.1 + Math.random() * 1.1;
+      starSize[i] = Math.random() < 0.08 ? 2.3 : 1 + Math.random() * 0.55;
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
     this.starMat = new THREE.PointsMaterial({
-      color: 0xffffff, size: 2, sizeAttenuation: false, fog: false,
+      color: 0xe8efff, size: 1.35, sizeAttenuation: false, fog: false,
       transparent: true, opacity: 0, depthWrite: false,
     });
     // per-star size, so the bright ones actually read as brighter
     this.starMat.onBeforeCompile = (shader) => {
       shader.vertexShader = 'attribute float aSize;\n' +
-        shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;');
+        shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = max(1., size * aSize);')
+          .replace('void main() {', 'varying float vStar;\nvoid main() {\n vStar = smoothstep(10., 260., position.y) * (0.35 + 0.5 * aSize);');
+      // thinner toward the horizon, where there is more air in the way
+      shader.fragmentShader = 'varying float vStar;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', 'diffuseColor.a *= min(1., vStar);\n#include <opaque_fragment>');
     };
     this.stars = new THREE.Points(starGeo, this.starMat);
     this.stars.renderOrder = -2; // behind everything, including the clouds
@@ -692,25 +737,19 @@ glow(new THREE.MeshBasicMaterial({
     const phase = ((time / CYCLE) + 0.22) % 1; // 0..1, sunrise near 0
     const theta = phase * Math.PI * 2;
     const elev = Math.sin(theta); // >0 day, <0 night
-    const sunDir = this.state.sunDir;
-    sunDir.set(Math.cos(theta) * 0.9, elev, 0.35).normalize();
+    _sunAt.set(Math.cos(theta) * 0.9, elev, 0.35).normalize();
 
-    // blend sky/fog: day -> dusk -> night on sun elevation
-    if (elev > 0.25) {
-      _sky.copy(DAY_SKY);
-      _fog.copy(DAY_FOG);
-    } else if (elev > 0) {
-      const k = elev / 0.25;
-      _sky.lerpColors(DUSK_SKY, DAY_SKY, k);
-      _fog.lerpColors(DUSK_FOG, DAY_FOG, k);
-    } else if (elev > -0.2) {
-      const k = -elev / 0.2;
-      _sky.lerpColors(DUSK_SKY, NIGHT_SKY, k);
-      _fog.lerpColors(DUSK_FOG, NIGHT_FOG, k);
-    } else {
-      _sky.copy(NIGHT_SKY);
-      _fog.copy(NIGHT_FOG);
-    }
+    // where the sun's height falls between two of the keyed hours
+    let i = 0;
+    while (i < HOURS.length - 2 && elev > HOURS[i + 1].at) i++;
+    const from = HOURS[i], to = HOURS[i + 1];
+    const k = clamp01((elev - from.at) / (to.at - from.at));
+    _sky.lerpColors(from.zenith, to.zenith, k);
+    _fog.lerpColors(from.horizon, to.horizon, k);
+    this.state.sunColor.lerpColors(from.key, to.key, k);
+    this.state.fillColor.lerpColors(from.fill, to.fill, k);
+    this.state.groundColor.lerpColors(from.ground, to.ground, k);
+    _glow.lerpColors(from.glow, to.glow, k).multiplyScalar(1 - corruption);
 
     // The seam bleeds over the top of the day/night cycle: near the rift it is
     // always the same dim violet whatever the sun is doing.
@@ -723,11 +762,22 @@ glow(new THREE.MeshBasicMaterial({
     // the sun stops reaching the ground as the seam takes over
     day *= 1 - corruption * 0.75;
     this.dome.position.copy(camera.position);
-    this.state.sunIntensity = 0.05 + day * 1.3;
-    this.state.hemiIntensity = 0.38 + day * 0.9;
+    // The moon takes over once the sun has stopped lighting anything. The
+    // light only changes sides while both are dark, so nothing jumps.
+    const moon = clamp01((-elev - 0.1) * 4.5) * (1 - corruption * 0.75);
+    const sunDir = this.state.sunDir.copy(_sunAt);
+    if (day <= 0 && elev < 0) {
+      sunDir.negate();
+      this.state.sunColor.copy(HOURS[0].key);
+    }
+    this.state.sunIntensity = day * 1.35 + moon * 0.3;
+    this.state.hemiIntensity = 0.42 + day * 0.86;
+    this.state.night = clamp01(1 - (0.05 + day * 1.3) / 0.75);
+    this.fujiLight.value.copy(this.state.sunColor).multiplyScalar(this.state.sunIntensity * 0.62);
+    this.fujiFill.value.copy(this.state.fillColor).multiplyScalar(0.12 + this.state.hemiIntensity * 0.42);
 
     // position sun and moon; hide whichever is below the horizon
-    this.sun.position.copy(center).addScaledVector(sunDir, 430);
+    this.sun.position.copy(center).addScaledVector(_sunAt, 430);
     this.sun.visible = elev > -0.06;
     this.sun.lookAt(camera.position);
     // Stars fade up as the sun goes under and turn very slowly overhead. Near
@@ -739,20 +789,13 @@ glow(new THREE.MeshBasicMaterial({
     this.starMat.opacity = night * 0.9 * (1 - corruption * 0.85);
     this.stars.visible = this.starMat.opacity > 0.01;
 
-    this.moon.position.copy(center).addScaledVector(sunDir, -430);
+    this.moon.position.copy(center).addScaledVector(_sunAt, -430);
     this.moon.visible = elev < 0.06;
     this.moon.lookAt(camera.position);
 
-    // Fuji sits far to the north-west, always the same distance away
-    this.fuji.position.set(center.x - 620, -168, center.z - 880);
-    this.fuji.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        const mat = m.material as THREE.MeshBasicMaterial;
-        const base = mat.userData.base ?? (mat.userData.base = mat.color.clone());
-        mat.color.copy(base).multiplyScalar(0.3 + day * 0.7);
-      }
-    });
+    // Fuji sits far to the north-west, always the same distance away. Its
+    // foot is below the horizon and its shoulders stand clear of the towers.
+    this.fuji.position.set(center.x - 620, -64, center.z - 880);
 
     // The tear pulses, slowly and out of time with anything else, and burns
     // brighter the closer you get.
@@ -797,9 +840,9 @@ glow(new THREE.MeshBasicMaterial({
 
     // clouds take the sky's own colour rather than darkening to grey, so at
     // night they read as pale cloud lit by the sky, not black slabs
-    this.cloudMat.color.copy(_fog).lerp(_WHITE, 0.45 + day * 0.35);
-    this.cirrusMat.color.copy(_fog).lerp(_WHITE, 0.55 + day * 0.3);
-    this.footMat.color.copy(_fog).lerp(_WHITE, 0.5 + day * 0.3);
+    this.cloudMat.color.copy(_fog).lerp(_WHITE, 0.07 + moon * 0.06 + day * 0.73);
+    this.cirrusMat.color.copy(_fog).lerp(_WHITE, 0.12 + moon * 0.08 + day * 0.73);
+    this.footMat.color.copy(_fog).lerp(_WHITE, 0.15 + day * 0.65);
 
     const ashMat = this.ash.material as THREE.PointsMaterial;
     ashMat.opacity = Math.max(0, (corruption - 0.08) * 0.8);

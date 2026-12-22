@@ -130,7 +130,35 @@ try {
   assert(felled > 10 && lamps > 0);
   assert.equal(town.crush(sx + 0.5, 5.5, sz + 0.5, 1.7, 9.3), null);
 
-  console.log('Checked city generation, crushing, UVs, cross-chunk damage, repair, falling signs, trees and waterfront.');
+  // A lamp's light belongs to the lamp: gone with it, and back when the crew
+  // rebuilds it, in every chunk it reached.
+  const night = new World();
+  let post = null;
+  for (let x = -130; x < 130 && !post; x++) for (let z = -130; z < 130; z++) {
+    if (((x % CS) + CS) % CS <= 5 && night.getBlock(x, 1, z) === B.Pole && night.getBlock(x, 7, z) === B.Lantern) { post = [x, z]; break; }
+  }
+  const [px, pz] = post, pcx = Math.floor(px / CS), pcz = Math.floor(pz / CS);
+  const brightest = (cx, wx) => {
+    const geo = buildChunkGeometry(night, cx, pcz), { position: p, aGlow: g } = geo.attributes;
+    let best = 0;
+    for (let i = 0; i < p.count; i++) {
+      if (Math.abs(p.getX(i) + cx * CS - wx) < 1.1 && Math.abs(p.getZ(i) + pcz * CS - pz) < 1.1 && p.getY(i) < 1.5) best = Math.max(best, g.getX(i));
+    }
+    assert(best < 0.5, 'Lamplight must stay under the next surface code');
+    geo.dispose();
+    return best;
+  };
+  const seam = pcx * CS - 1;
+  const lit = [brightest(pcx, px + 2), brightest(pcx - 1, seam)];
+  assert(lit[0] > 0.05 && lit[1] > 0.02);
+  night.relit.clear();
+  night.setBlock(px, 7, pz, B.Air);
+  assert(night.relit.has(pcx + ',' + pcz) && night.relit.has(pcx - 1 + ',' + pcz));
+  assert(brightest(pcx, px + 2) < lit[0] && brightest(pcx - 1, seam) < lit[1]);
+  night.setBlock(px, 7, pz, B.Lantern);
+  assert.deepEqual([brightest(pcx, px + 2), brightest(pcx - 1, seam)], lit);
+
+  console.log('Checked city generation, crushing, lamplight, UVs, cross-chunk damage, repair, falling signs, trees and waterfront.');
 } finally {
   await vite.close();
 }

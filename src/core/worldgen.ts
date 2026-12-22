@@ -935,6 +935,16 @@ function isTreeAnchor(x: number, z: number): boolean {
   return false;
 }
 
+// Pines on the bay islands. One to a 6-block cell, so the crowns touch in
+// places but never pile up: at one column in eleven they stood trunk against
+// trunk with a leaf on top of each, and read as a burnt stand.
+function isPineAnchor(x: number, z: number): boolean {
+  const cx = Math.floor(x / 6), cz = Math.floor(z / 6);
+  if (mod(x, 6) !== 1 + Math.floor(hash2(cx * 3 - 77, cz * 3 + 22) * 4)) return false;
+  if (mod(z, 6) !== 1 + Math.floor(hash2(cx * 5 + 12, cz * 5 - 31) * 4)) return false;
+  return hash2(cx - 40, cz + 9) < 0.7 && islandHeight(x, z) > 4 && columnInfo(x, z).kind === ColKind.Island;
+}
+
 function treeHeight(x: number, z: number): number {
   return 5 + Math.floor(hash2(x - 555, z + 777) * 3);
 }
@@ -1028,11 +1038,6 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
           const ih = islandHeight(x, z);
           for (let y = 0; y <= ih; y++) {
             setY(y, y === ih && ih > 3 ? B.Grass : B.Sand);
-          }
-          // a lone pine or two on the bigger islands
-          if (ih > 5 && hash2(x * 3 - 77, z * 3 + 22) < 0.09) {
-            for (let t = 1; t <= 4; t++) setY(ih + t, B.Trunk);
-            for (let t = 0; t < 3; t++) setY(ih + 5 + t, B.Leaves);
           }
           break;
         }
@@ -1432,6 +1437,21 @@ export function generateChunkData(cx: number, cz: number): Uint8Array {
   const ox = cx * CS, oz = cz * CS;
   for (let z = oz - 2; z < oz + CS + 2; z++) {
     for (let x = ox - 2; x < ox + CS + 2; x++) {
+      if (isPineAnchor(x, z)) {
+        // a sea pine: bare below, with flat shelves of needles the wind has cut
+        const base = islandHeight(x, z), th = 5 + Math.floor(hash2(x - 9, z + 4) * 4);
+        for (let lz = Math.max(0, z - oz - 2); lz <= Math.min(CS - 1, z - oz + 2); lz++) {
+          for (let lx = Math.max(0, x - ox - 2); lx <= Math.min(CS - 1, x - ox + 2); lx++) {
+            const dx = lx + ox - x, dz = lz + oz - z, d2 = dx * dx + dz * dz;
+            if (d2 === 0) for (let t = 1; t <= th; t++) set(lx, base + t, lz, B.Trunk);
+            for (const [t, r2] of [[th - 2, 5], [th, 5], [th + 1, 2]]) {
+              const i = ((base + t) * CS + lz) * CS + lx;
+              if (d2 <= r2 && data[i] === B.Air) data[i] = B.Leaves;
+            }
+          }
+        }
+        continue;
+      }
       if (!isTreeAnchor(x, z)) continue;
       const h = treeHeight(x, z);
       const bloom = isSakura(x, z);
