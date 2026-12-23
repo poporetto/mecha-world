@@ -5,7 +5,11 @@ import { WEAPONS, WeaponId } from './hud';
 
 export function isTouchDevice(): boolean {
   if (new URLSearchParams(location.search).has('touch')) return true; // preview on desktop
-  return window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  // By the main pointer, not by whether the screen can be touched: a laptop
+  // with a touchscreen is played with its keyboard and mouse, and it was being
+  // given the phone controls, the phone graphics and no mouse look.
+  if (window.matchMedia('(pointer: coarse)').matches) return true;
+  return navigator.maxTouchPoints > 0 && !window.matchMedia('(any-pointer: fine)').matches;
 }
 
 export interface TouchCallbacks {
@@ -16,6 +20,7 @@ export interface TouchCallbacks {
   onCycleWeapon: () => void;
   onDash: () => void;
   onLook: (dx: number, dy: number) => void;
+  onPause: () => void;
 }
 
 const STICK_RADIUS = 52;
@@ -104,7 +109,18 @@ export class TouchControls {
              at phone heights. Use the vacant cells above Dodge and Boost. */
           .tc-on .debug-btn { top:auto; right:calc(150px + env(safe-area-inset-right));
                               bottom:calc(85px + env(safe-area-inset-bottom)); }
-          .tc-on .debug-panel { top:10px; right:10px; max-height:calc(100vh - 48px); overflow:auto; }
+          .tc-on .debug-panel { top:10px; right:10px; max-height:calc(100vh - 80px); overflow:auto; touch-action:pan-y; }
+        }
+        /* There is no Escape on a phone, and without this there was no way to
+           reach the settings or stop the game at all. Between the integrity
+           bar and the score, which is the one gap in the top row. */
+        .tc-pause { position:absolute; left:50%; top:calc(8px + env(safe-area-inset-top)); width:34px; height:30px;
+                    margin-left:-14px; border-radius:8px; border:1px solid #4d76a0; background:#0a1626cc;
+                    display:flex; align-items:center; justify-content:center; gap:5px; }
+        .tc-pause::before, .tc-pause::after { content:''; width:4px; height:13px; border-radius:1px; background:#dfeeff; }
+        .tc-pause i { position:absolute; inset:-8px; } /* thumb-sized, whatever it looks like */
+        @media (orientation:landscape) and (max-height:520px) {
+          .tc-pause { left:calc(156px + env(safe-area-inset-left)); margin-left:0; width:30px; }
         }
         /* hint ring showing where the movement stick lives until first touch */
         .tc-hint { position:absolute; left:calc(64px + env(safe-area-inset-left));
@@ -131,6 +147,7 @@ export class TouchControls {
                             letter-spacing:clamp(2px,1vw,4px); max-width:calc(100vw - 44px); }
       </style>
       <div class="tc-stick" id="tc-stick"><div class="tc-knob" id="tc-knob"></div></div>
+      <div class="tc-pause" id="tc-pause" role="button" aria-label="Pause"><i></i></div>
       <div class="tc-hint" id="tc-hint">DRAG<br/>TO MOVE</div>
       <div class="tc-btns">
         <div class="tc-btn minor hidden" id="tc-nova">NOVA</div>
@@ -214,6 +231,7 @@ export class TouchControls {
     };
     tap('tc-nova', () => this.cb.onNova());
     tap('tc-dash', () => this.cb.onDash());
+    tap('tc-pause', () => this.cb.onPause());
     // Attack button: press fires / starts charge, release ends charge — and
     // an upward SWIPE off it cycles the equipped weapon. With the radial gone
     // this is how the earned weapons stay reachable on a phone, and putting

@@ -80,6 +80,30 @@ try {
   assert.equal(city.getBlock(sx, 1, sz), B.Shop);
   checkGeometry(buildChunkGeometry(city, Math.floor(sx / CS), Math.floor(sz / CS)));
 
+  // Whatever comes down must have come loose: no block left standing may touch
+  // a piece that fell, or a building sheds chunks while still holding them.
+  const wreck = new World();
+  let roll = 991, fallen = 0;
+  const rnd = () => (roll = (roll * 16807) % 2147483647) / 2147483647;
+  for (let site = 0; site < 14; site++) {
+    const hx = (rnd() - 0.5) * 500, hz = (rnd() - 0.5) * 500;
+    for (let i = 0; i < 16; i++) {
+      const x = hx + (rnd() - 0.5) * 26, y = 1 + rnd() * (i % 3 ? 7 : 40), z = hz + (rnd() - 0.5) * 26, r = 2.5 + rnd() * 5;
+      wreck.destroySphere(x, y, z, r);
+      const cut = wreck.collapseScan(x, y, z, r);
+      if (!cut) continue;
+      fallen++;
+      for (const [bx, by, bz, id] of cut.blocks) {
+        assert(isSolid(id) && wreck.getBlock(bx, by, bz) === B.Air);
+        for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+          if (by + dy >= 1) assert(!isSolid(wreck.getBlock(bx + dx, by + dy, bz + dz)), 'a fallen piece was still attached');
+        }
+      }
+      checkGeometry(buildFallingChunk(cut.blocks, 1).mesh.geometry);
+    }
+  }
+  assert(fallen > 5);
+
   // Nearby unhit structures should never shed pre-detached ornaments.
   assert.equal(city.collapseScan(55, 10, -45, 24), null);
   assert.equal(city.collapseScan(-190, 10, 196, 24), null);

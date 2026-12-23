@@ -418,6 +418,11 @@ export function sculpted(key: string, spec: () => SculptSpec): THREE.BufferGeome
   return g;
 }
 
+/** True for the cached original, not for a corrupted boss's tinted copy. */
+export function isSharedSculpt(g: THREE.BufferGeometry): boolean {
+  return g.name !== '' && cache.get(g.name) === g;
+}
+
 export interface SculptBuffers {
   key: string;
   position: Float32Array;

@@ -17,6 +17,80 @@ export interface DestroyResult {
   cx: number; cy: number; cz: number;
 }
 
+export type CutBlock = [number, number, number, number];
+export interface CutResult { blocks: CutBlock[]; dirty: Set<string> }
+
+const SOLID = Uint8Array.from({ length: 256 }, (_, id) => (isSolid(id) ? 1 : 0));
+
+/**
+ * Working space for walking connected blocks inside a square column of the
+ * world. Cells are numbered rather than named: these walks visit tens of
+ * thousands of blocks, and keying each one with a string froze the game for
+ * a tenth of a second or more every time a building was cut.
+ */
+class Flood {
+  /** Which group reached a cell, 0 for none. */
+  seen = new Uint16Array(0);
+  stack = new Int32Array(0);
+  found = new Int32Array(0);
+  columns = new Uint8Array(0);
+  /** Steps to the cell above, and to the next row in z. */
+  up = 0;
+  across = 0;
+  /** One past the last cell. */
+  top = 0;
+  private bound = 0;
+  private cx = 0; private cz = 0;
+  private ox = 0; private oz = 0;
+  private world!: World;
+  private chunks: (Uint8Array | null)[] = [];
+  private wide = 0;
+  private c0x = 0; private c0z = 0;
+
+  open(world: World, cx: number, cz: number, bound: number): this {
+    // one cell past the bound is visited, one past that is looked at
+    const side = bound * 2 + 5;
+    this.world = world;
+    this.bound = bound;
+    this.cx = cx; this.cz = cz;
+    this.ox = cx - bound - 2; this.oz = cz - bound - 2;
+    this.across = side;
+    this.up = side * side;
+    this.top = this.up * H;
+    if (this.seen.length < this.top) {
+      this.seen = new Uint16Array(this.top);
+      this.stack = new Int32Array(this.top);
+      this.found = new Int32Array(this.top);
+      this.columns = new Uint8Array(this.up);
+    } else {
+      this.seen.fill(0, 0, this.top);
+    }
+    this.c0x = Math.floor(this.ox / CS); this.c0z = Math.floor(this.oz / CS);
+    this.wide = Math.floor((this.ox + side) / CS) - this.c0x + 1;
+    this.chunks.length = 0;
+    return this;
+  }
+
+  at(x: number, y: number, z: number): number {
+    return y * this.up + (z - this.oz) * this.across + (x - this.ox);
+  }
+  xOf(i: number): number { return (i % this.across) + this.ox; }
+  yOf(i: number): number { return Math.floor(i / this.up); }
+  zOf(i: number): number { return Math.floor((i % this.up) / this.across) + this.oz; }
+  outside(x: number, z: number): boolean {
+    return Math.abs(x - this.cx) > this.bound || Math.abs(z - this.cz) > this.bound;
+  }
+
+  solid(i: number): boolean {
+    const x = this.xOf(i), z = this.zOf(i);
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
+    const k = (cz - this.c0z) * this.wide + (cx - this.c0x);
+    // fetched only when reached: asking for a chunk can mean generating it
+    const c = this.chunks[k] ??= this.world.getChunk(cx, cz);
+    return SOLID[c[(this.yOf(i) * CS + (z - cz * CS)) * CS + (x - cx * CS)]] === 1;
+  }
+}
+
 /** Lamps above this are signs on a skyline, not light on a street. */
 export const LIT_HEIGHT = 26;
 
@@ -250,58 +324,48 @@ export class World {
   // Structural collapse: after a destruction at (px,py,pz), find connected
   // groups of blocks near the blast that no longer reach the ground and cut
   // them loose. Returns their blocks (for a falling mesh) + dirtied chunks.
-  collapseScan(px: number, py: number, pz: number, r: number): { blocks: [number, number, number, number][]; dirty: Set<string> } | null {
+  collapseScan(px: number, py: number, pz: number, r: number): CutResult | null {
     const BOUND = 48; // horizontal search limit from blast center
     const COMP_CAP = 22000; // truly huge components count as supported (bail)
-    const visited = new Set<string>();
-    const out: [number, number, number, number][] = [];
-    const dirty = new Set<string>();
-
     const R = Math.ceil(r) + 1;
     const cx0 = Math.floor(px), cy0 = Math.floor(py), cz0 = Math.floor(pz);
+    const f = this.flood.open(this, cx0, cz0, BOUND);
+    const out: CutBlock[] = [];
+    const dirty = new Set<string>();
+    // Whether each group found so far is held up. A group is abandoned as soon
+    // as that is known, so a later one that runs into it is held up as well.
+    const held: boolean[] = [true];
 
     for (let sy = Math.max(1, cy0 - R); sy <= Math.min(H - 1, cy0 + R + 1); sy++) {
       for (let sz = cz0 - R; sz <= cz0 + R; sz++) {
         for (let sx = cx0 - R; sx <= cx0 + R; sx++) {
-          if (!isSolid(this.getBlock(sx, sy, sz))) continue;
-          const skey = sx + ',' + sy + ',' + sz;
-          if (visited.has(skey)) continue;
-
-          // BFS this component
-          const comp: [number, number, number][] = [];
-          const queue: [number, number, number][] = [[sx, sy, sz]];
-          visited.add(skey);
-          let supported = false;
-          while (queue.length > 0) {
-            const [x, y, z] = queue.pop()!;
-            comp.push([x, y, z]);
-            if (comp.length > COMP_CAP) { supported = true; break; }
-            if (y <= 1) { supported = true; } // resting on the ground layer
-            if (Math.abs(x - cx0) > BOUND || Math.abs(z - cz0) > BOUND) {
-              supported = true; // reached search limit — assume anchored
-              continue;
+          const seed = f.at(sx, sy, sz);
+          if (f.seen[seed] || !f.solid(seed)) continue;
+          const group = held.length;
+          held.push(false);
+          let head = 0, open = 0, supported = false;
+          f.seen[seed] = group;
+          f.stack[open++] = seed;
+          while (open > 0) {
+            const i = f.stack[--open];
+            f.found[head++] = i;
+            const x = f.xOf(i), y = f.yOf(i), z = f.zOf(i);
+            if (head > COMP_CAP || y <= 1 || f.outside(x, z)) { supported = true; break; }
+            // down goes on last so it comes off first: a standing building is
+            // settled by one walk to the pavement instead of a tour of it
+            for (const n of [i + 1, i - 1, i + f.up, i + f.across, i - f.across, i - f.up]) {
+              if (n >= f.top) continue;
+              const g = f.seen[n];
+              if (g === group) continue;
+              if (g) { if (held[g]) supported = true; continue; }
+              if (!f.solid(n)) continue;
+              f.seen[n] = group;
+              f.stack[open++] = n;
             }
-            const neighbors: [number, number, number][] = [
-              [x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1],
-            ];
-            for (const [nx, ny, nz] of neighbors) {
-              if (ny < 1 || ny >= H) continue;
-              const nkey = nx + ',' + ny + ',' + nz;
-              if (visited.has(nkey)) continue;
-              if (!isSolid(this.getBlock(nx, ny, nz))) continue;
-              visited.add(nkey);
-              queue.push([nx, ny, nz]);
-            }
+            if (supported) break;
           }
-
-          if (!supported && comp.length >= 4 && out.length + comp.length <= 22000) {
-            for (const [x, y, z] of comp) {
-              const id = this.getBlock(x, y, z);
-              out.push([x, y, z, id]);
-              this.setBlock(x, y, z, B.Air);
-              this.markDirty(x, z, dirty);
-            }
-          }
+          held[group] = supported;
+          if (!supported && head >= 4 && out.length + head <= 22000) this.cutLoose(f, head, out, dirty);
         }
       }
     }
@@ -313,71 +377,77 @@ export class World {
   // A sound building foots nearly every column on the ground; once the base is
   // gutted most columns hang in the air, so the whole thing topples even if a
   // stray corner still stands. Bounded by a box + block cap around the blast.
-  foundationScan(px: number, pz: number, bandTop: number): { blocks: [number, number, number, number][]; dirty: Set<string> } | null {
+  foundationScan(px: number, pz: number, bandTop: number): CutResult | null {
     const BOUND = 26; // horizontal reach — one building, not the block
     const CAP = 40000;
     const cx = Math.floor(px), cz = Math.floor(pz);
     const seedTop = Math.min(H - 1, Math.max(4, Math.round(bandTop)) + 2);
+    const f = this.flood.open(this, cx, cz, BOUND);
 
     // seed from solid blocks standing just above the blast band
-    const visited = new Set<string>();
-    const queue: [number, number, number][] = [];
+    let open = 0;
     for (let dx = -6; dx <= 6; dx++) {
       for (let dz = -6; dz <= 6; dz++) {
-        for (let dy = 0; dy <= 4; dy++) {
-          const x = cx + dx, y = seedTop + dy, z = cz + dz;
-          if (y >= H || !isSolid(this.getBlock(x, y, z))) continue;
-          const k = x + ',' + y + ',' + z;
-          if (!visited.has(k)) { visited.add(k); queue.push([x, y, z]); }
+        for (let dy = 0; dy <= 4 && seedTop + dy < H; dy++) {
+          const i = f.at(cx + dx, seedTop + dy, cz + dz);
+          if (f.seen[i] || !f.solid(i)) continue;
+          f.seen[i] = 1;
+          f.stack[open++] = i;
         }
       }
     }
-    if (queue.length === 0) return null;
+    if (open === 0) return null;
 
     // flood the full connected component (up, down, sideways) within bounds
-    const comp: [number, number, number][] = [];
-    const columns = new Set<number>(); // distinct (x,z) the structure occupies
-    const footed = new Set<number>();  // distinct (x,z) still resting on ground
-    let anchored = false;
-    while (queue.length > 0) {
-      const [x, y, z] = queue.pop()!;
-      comp.push([x, y, z]);
-      if (comp.length > CAP) { anchored = true; break; }
-      const col = x * 8192 + z;
-      columns.add(col);
+    let count = 0;
+    let columns = 0; // distinct (x,z) the structure occupies
+    let footed = 0;  // distinct (x,z) still resting on ground
+    f.columns.fill(0);
+    while (open > 0) {
+      const i = f.stack[--open];
+      f.found[count++] = i;
+      const x = f.xOf(i), y = f.yOf(i), z = f.zOf(i);
+      // Stable if it runs off to a neighbour, or is too big to be one building.
+      if (count > CAP || f.outside(x, z)) return null;
+      const col = i % f.up;
+      if (!(f.columns[col] & 1)) { f.columns[col] |= 1; columns++; }
       // count the COLUMN once, not every block in it — counting blocks double
       // counted y=1 and y=2 and made the support ratio exceed 1.
-      if (y <= 2) footed.add(col);
-      if (Math.abs(x - cx) > BOUND || Math.abs(z - cz) > BOUND) { anchored = true; continue; }
-      const nb: [number, number, number][] = [
-        [x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1],
-      ];
-      for (const [nx, ny, nz] of nb) {
-        if (ny < 1 || ny >= H) continue;
-        const nk = nx + ',' + ny + ',' + nz;
-        if (visited.has(nk) || !isSolid(this.getBlock(nx, ny, nz))) continue;
-        visited.add(nk);
-        queue.push([nx, ny, nz]);
+      if (y <= 2 && !(f.columns[col] & 2)) { f.columns[col] |= 2; footed++; }
+      for (const n of [i + 1, i - 1, i + f.up, i - f.up, i + f.across, i - f.across]) {
+        if (n < f.up || n >= f.top || f.seen[n] || !f.solid(n)) continue;
+        f.seen[n] = 1;
+        f.stack[open++] = n;
       }
     }
-    // Stable if it runs off to a neighbour. Otherwise judge it on how much of
-    // its footprint still reaches the ground: a real structure fails well
-    // before every last column is gone, so ~30% of footings lost brings it
-    // down. Voxel buildings here are solid, so a stricter bar meant a player
-    // could never realistically topple one.
-    if (anchored || comp.length < 12) return null;
-    if (footed.size > columns.size * 0.7) return null;
+    // Otherwise judge it on how much of its footprint still reaches the
+    // ground: a real structure fails well before every last column is gone, so
+    // ~30% of footings lost brings it down. Voxel buildings here are solid, so
+    // a stricter bar meant a player could never realistically topple one.
+    if (count < 12) return null;
+    if (footed > columns * 0.7) return null;
 
     // critically undermined — the whole component comes down
-    const out: [number, number, number, number][] = [];
+    const out: CutBlock[] = [];
     const dirty = new Set<string>();
-    for (const [x, y, z] of comp) {
+    this.cutLoose(f, count, out, dirty);
+    return { blocks: out, dirty };
+  }
+
+  private flood = new Flood();
+
+  /** Lift the first `count` blocks a flood found out of the world. */
+  private cutLoose(f: Flood, count: number, out: CutBlock[], dirty: Set<string>): void {
+    let lastCol = -1;
+    for (let k = 0; k < count; k++) {
+      const i = f.found[k];
+      const x = f.xOf(i), y = f.yOf(i), z = f.zOf(i);
       const id = this.getBlock(x, y, z);
       out.push([x, y, z, id]);
       this.setBlock(x, y, z, B.Air);
-      this.markDirty(x, z, dirty);
+      const col = i % f.up;
+      if (col !== lastCol) { this.markDirty(x, z, dirty); lastCol = col; }
     }
-    return { blocks: out, dirty };
   }
 
   // Voxel DDA raycast. dir must be normalized.

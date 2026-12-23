@@ -822,10 +822,6 @@ export class VoltSerpent extends Monster {
     for (const s of this.segments) scene.add(s);
   }
 
-  removeSegmentsFrom(scene: THREE.Object3D): void {
-    for (const s of this.segments) scene.remove(s);
-  }
-
   update(dt: number, t: number, ctx: MonsterCtx): void {
     this.updateFlash(dt);
     if (this.updateDeath(dt)) {

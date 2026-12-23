@@ -26,51 +26,67 @@ export interface FallingChunk {
 }
 
 export function buildFallingChunk(blocks: [number, number, number, number][], groundY: number): FallingChunk {
-  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-  const inSet = new Set<string>();
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const [x, y, z] of blocks) {
-    inSet.add(x + ',' + y + ',' + z);
     if (x < minX) minX = x;
     if (y < minY) minY = y;
     if (z < minZ) minZ = z;
     if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
     if (z > maxZ) maxZ = z;
   }
+  // which cells of the piece are filled, with an empty margin all round so a
+  // face can look at its neighbour without checking for the edge
+  const across = maxX - minX + 3, up = across * (maxZ - minZ + 3);
+  const cell = (x: number, y: number, z: number): number =>
+    (y - minY + 1) * up + (z - minZ + 1) * across + (x - minX + 1);
+  const filled = new Uint8Array(up * (maxY - minY + 3));
+  for (const [x, y, z] of blocks) filled[cell(x, y, z)] = 1;
   const ox = (minX + maxX + 1) / 2, oz = (minZ + maxZ + 1) / 2;
 
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  const uvs: number[] = [];
-  const uv = new Uint16Array(8);
+  let faces = 0;
+  for (const [x, y, z] of blocks) for (const f of FACES) {
+    if (!filled[cell(x + f.d[0], y + f.d[1], z + f.d[2])]) faces++;
+  }
+  // sized once and written in place: a tower is a hundred thousand vertices,
+  // and growing plain arrays to that length was half the cost of dropping one
+  const positions = new Float32Array(faces * 12);
+  const normals = new Float32Array(faces * 12);
+  const colors = new Float32Array(faces * 12);
+  const uvs = new Uint16Array(faces * 8);
+  const indices = new Uint32Array(faces * 6);
   const sampleIds: number[] = [];
 
+  let q = 0;
   for (const [x, y, z, id] of blocks) {
     if (sampleIds.length < 6) sampleIds.push(id);
+    col.setHex(printed(id) ? 0xffffff : BLOCK_COLORS[id] ?? 0x999999);
+    const grain = 0.978 + 0.022 * hash3(x, y, z);
     for (let fi = 0; fi < FACES.length; fi++) {
       const f = FACES[fi];
-      if (inSet.has((x + f.d[0]) + ',' + (y + f.d[1]) + ',' + (z + f.d[2]))) continue;
-      const base = positions.length / 3;
-      faceUV(uv, 0, id, fi, x, y, z);
-      uvs.push(...uv);
-      col.setHex(printed(id) ? 0xffffff : BLOCK_COLORS[id] ?? 0x999999);
-      const shade = f.s * (0.978 + 0.022 * hash3(x, y, z));
-      for (const v of f.v) {
-        positions.push(x - ox + v[0], y - minY + v[1], z - oz + v[2]);
-        normals.push(f.d[0], f.d[1], f.d[2]);
-        colors.push(Math.min(1, col.r * shade), Math.min(1, col.g * shade), Math.min(1, col.b * shade));
+      if (filled[cell(x + f.d[0], y + f.d[1], z + f.d[2])]) continue;
+      faceUV(uvs, q * 8, id, fi, x, y, z);
+      const shade = f.s * grain;
+      const cr = Math.min(1, col.r * shade), cg = Math.min(1, col.g * shade), cb = Math.min(1, col.b * shade);
+      for (let k = 0; k < 4; k++) {
+        const v = f.v[k], at = q * 12 + k * 3;
+        positions[at] = x - ox + v[0]; positions[at + 1] = y - minY + v[1]; positions[at + 2] = z - oz + v[2];
+        normals[at] = f.d[0]; normals[at + 1] = f.d[1]; normals[at + 2] = f.d[2];
+        colors[at] = cr; colors[at + 1] = cg; colors[at + 2] = cb;
       }
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      const base = q * 4, i = q * 6;
+      indices[i] = base; indices[i + 1] = base + 1; indices[i + 2] = base + 2;
+      indices[i + 3] = base; indices[i + 4] = base + 2; indices[i + 5] = base + 3;
+      q++;
     }
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.setAttribute('uv', new THREE.Uint16BufferAttribute(uvs, 2, true));
-  geo.setIndex(indices);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2, true));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   if (!material.map && typeof document !== 'undefined') material.map = cityAtlas();
 
   const mesh = new THREE.Mesh(geo, material);

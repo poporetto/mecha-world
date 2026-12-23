@@ -25,6 +25,11 @@ function mod(n: number, m: number): number {
   return ((n % m) + m) % m;
 }
 
+// every signal is the same three boxes
+const HOUSING = new THREE.BoxGeometry(1.1, 3.2, 0.9);
+const LAMP = new THREE.BoxGeometry(0.7, 0.7, 0.3);
+const HOOD = new THREE.BoxGeometry(1.3, 0.25, 1.2);
+
 export class TrafficManager {
   group = new THREE.Group();
   private live = new Map<string, Signal>();
@@ -34,7 +39,7 @@ export class TrafficManager {
   private build(): Signal {
     const g = new THREE.Group();
     const housing = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 3.2, 0.9),
+      HOUSING,
       new THREE.MeshLambertMaterial({ color: 0x33383f })
     );
     housing.position.y = 1.6;
@@ -42,7 +47,7 @@ export class TrafficManager {
     const lamps: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
       const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.7, 0.7, 0.3),
+        LAMP,
         new THREE.MeshLambertMaterial({ color: OFF, emissive: 0x000000 })
       );
       lamp.position.set(0, 2.6 - i * 1.0, 0.55);
@@ -50,7 +55,7 @@ export class TrafficManager {
       lamps.push(lamp);
     }
     const hood = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 0.25, 1.2),
+      HOOD,
       new THREE.MeshLambertMaterial({ color: 0x22262c })
     );
     hood.position.y = 3.3;

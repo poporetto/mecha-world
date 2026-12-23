@@ -211,7 +211,7 @@ export class Hud {
         }
         .start { position:absolute; inset:0; background:linear-gradient(90deg,#02050bea 0%,#07101a99 49%,#02050bd9 100%),
                  linear-gradient(180deg,#02050a66,transparent 40%,#02050ad9),
-                 url('${ASSET_BASE}title-screen.png') center/cover no-repeat; display:flex; flex-direction:column;
+                 url('${ASSET_BASE}title-screen.webp') center/cover no-repeat; display:flex; flex-direction:column;
                  align-items:center; justify-content:center; pointer-events:auto; cursor:pointer; overflow:hidden;
                  /* over the combat HUD, under the DEBUG button and story cards */
                  z-index:34; }
@@ -232,7 +232,7 @@ export class Hud {
            slightly low click on the resume button started a new run instead,
            which wipes the checkpoint. */
         .start .go + .go { margin-top:42px; font-size:12px; opacity:.75; letter-spacing:3px; }
-        .start .go { margin-top:30px; color:#fff; font-size:13px; letter-spacing:5px; border:1px solid #69eff5;
+        .start .go { margin-top:30px; text-align:center; color:#fff; font-size:13px; letter-spacing:5px; border:1px solid #69eff5;
                      padding:12px 34px; border-radius:2px; background:#071725cc; animation:pulse 1.6s infinite; }
         .start-footer { position:absolute; left:32px; right:32px; bottom:24px; display:flex; justify-content:space-between;
                         color:#7393aa; font-size:9px; letter-spacing:3px; }
@@ -280,8 +280,8 @@ export class Hud {
         /* On touch the bottom of the screen belongs to the joystick and the
            action buttons, so radio traffic moves up under the objective bar
            and stops short of the radar rather than hiding behind controls. */
-        .tc-on .comms { left:10px; right:134px; bottom:auto; top:116px;
-                        width:auto; transform:none; padding:10px 14px 12px; }
+        .tc-on .comms { left:calc(10px + var(--sl)); right:calc(134px + var(--sr)); bottom:auto; top:calc(114px + var(--st));
+                        width:auto; transform:none; padding:10px 14px 21px; }
         .tc-on .comms-avatar { width:52px; height:52px; flex-basis:52px; }
         .tc-on .comms-text { font-size:13px; min-height:2.2em; }
         .tc-on .comms-who { font-size:9.5px; letter-spacing:2px; }
@@ -296,22 +296,36 @@ export class Hud {
            gives to two, so it is laid out as explicit rows rather than left
            to overlap: integrity and score share row one, the boss bar takes
            row two full width, the objective row three, radar below that. */
-        .tc-on .hud-bar { left:10px; top:6px; width:118px; }
+        /* env() is the notch: the side of the screen in landscape, the top in
+           portrait when there is no browser bar above the game. */
+        .tc-on { --st:env(safe-area-inset-top,0px); --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px); }
+        .tc-on .hud-bar { left:calc(10px + var(--sl)); top:calc(6px + var(--st)); width:118px; }
         .tc-on .hud-label { font-size:8px; letter-spacing:1.2px; margin-bottom:2px; }
         .tc-on .hud-track { height:8px; border-radius:4px; }
         /* Wave and score share one line so the block stays short enough to
            clear the boss bar; the combo drops below so a long "x9 COMBO"
            cannot widen the row into the integrity bar on the far side. */
-        .tc-on .scorebox { left:auto; right:10px; top:6px; text-align:right; }
+        .tc-on .scorebox { left:auto; right:calc(10px + var(--sr)); top:calc(6px + var(--st)); text-align:right; }
         .tc-on .score-wave { display:inline; font-size:9px; letter-spacing:1.5px; margin-right:5px; }
         .tc-on .score-val { display:inline; font-size:17px; line-height:1; }
-        .tc-on .score-combo { display:block; font-size:11px; height:auto; line-height:1.25; }
-        .tc-on .boss { width:92vw; top:44px; }
+        .tc-on .score-combo { transform-origin:right center; display:block; font-size:11px; height:auto; line-height:1.25; }
+        .tc-on .boss { box-sizing:border-box; width:94vw; top:calc(50px + var(--st)); padding:6px 16px 5px; }
         .tc-on .boss-name { font-size:10px; letter-spacing:3px; margin-bottom:3px; }
-        .tc-on .obj { top:84px; font-size:10px; letter-spacing:1.5px; padding:4px 12px;
+        .tc-on .boss-state { margin-top:3px; }
+        .tc-on .obj { top:calc(84px + var(--st)); font-size:10px; letter-spacing:1.5px; padding:4px 12px;
                       max-width:74vw; overflow:hidden; text-overflow:ellipsis; }
         /* a smaller dial on touch, so dialogue has room beside it */
-        .tc-on .minimap { width:112px; height:112px; right:10px; top:112px; }
+        .tc-on .minimap { width:112px; height:112px; right:calc(10px + var(--sr)); top:calc(114px + var(--st)); }
+        /* a boss bar takes the objective's row, so everything under it drops one */
+        .tc-on.fight .obj { top:calc(110px + var(--st)); }
+        /* upright, the label pushed the end of the line off: "hold SAB…" */
+        @media (max-width:480px) {
+          .tc-on .obj { letter-spacing:.8px; }
+          .tc-on .obj span { display:none; }
+        }
+        .tc-on.fight .comms, .tc-on.fight .minimap { top:calc(142px + var(--st)); }
+        .tc-on .debug-btn { top:calc(268px + var(--st)); right:calc(10px + var(--sr)); }
+        .tc-on .debug-panel { top:calc(304px + var(--st)); right:calc(10px + var(--sr)); }
         /* The boss reveal is a full-screen overlay and was never scaled for a
            phone: at clamp(34px,6vw,76px) with 12px letter-spacing, a name like
            TIDE LEVIATHAN is ~450px wide on a 390px screen, so it ran off both
@@ -319,7 +333,8 @@ export class Hud {
         /* Only appears below 25% integrity, which is why the layout audit
            never caught it: at its desktop position it lands straight on the
            boss name. Tucked under the compacted integrity bar instead. */
-        .tc-on .critical-label { left:10px; top:32px; font-size:7.5px; letter-spacing:.8px; }
+        .tc-on .critical-label { left:calc(24px + var(--sl)); top:calc(17px + var(--st)); font-size:8px; letter-spacing:.8px; }
+        .tc-on.critical .hud-label { visibility:hidden; } /* the warning stands in for it */
         .tc-on .boss-intro { padding:0 16px; }
         .tc-on .boss-intro .threat { font-size:9px; letter-spacing:clamp(2px,1.4vw,6px); }
         .tc-on .boss-intro .name { font-size:clamp(19px,6.4vw,34px);
@@ -333,16 +348,17 @@ export class Hud {
         @media (orientation:landscape) and (max-height:520px) {
           /* the top band is one row in landscape: integrity left, score right,
              boss between them — so it has to be narrow enough to fit */
-          .tc-on .boss { top:8px; width:min(440px, 44vw); }
+          .tc-on .boss { top:6px; width:min(440px, 44vw); }
           .tc-on .boss-name { font-size:9px; margin-bottom:2px; }
           .tc-on .obj { top:58px; }
-          .tc-on .minimap { width:104px; height:104px; top:58px; }
-          .tc-on .comms { top:86px; right:164px; }
+          .tc-on.fight .obj { top:64px; }
+          .tc-on .minimap, .tc-on.fight .minimap { width:104px; height:104px; top:58px; }
+          .tc-on .comms, .tc-on.fight .comms { top:94px; right:calc(164px + var(--sr)); }
           .tc-on .comms-avatar { width:40px; height:40px; flex-basis:40px; }
           .tc-on .comms-text { font-size:12px; min-height:1.9em; }
         }
         .tc-on .mm-label { font-size:8px; bottom:2px; }
-        @media (max-width:600px) { .comms { width:calc(100vw - 30px); bottom:96px; padding:9px 12px 12px; }
+        @media (max-width:600px) { #hud:not(.tc-on) .comms { width:calc(100vw - 30px); bottom:96px; padding:9px 12px 12px; }
           .comms-avatar { width:44px; height:44px; flex-basis:44px; } .comms-text { font-size:13px; }
           .comms-who { font-size:9px; letter-spacing:2px; } }
         /* full-screen story card for the prologue / chapter titles / ending */
@@ -373,7 +389,7 @@ export class Hud {
         .card .body { color:#cfe3f5; font-size:15px; line-height:2; letter-spacing:1px;
                       max-width:640px; }
         .card.epilogue { background:linear-gradient(180deg,#071426ee,#102333e8 58%,#d68b5255),
-                         url('${ASSET_BASE}title-screen.png') center/cover no-repeat; }
+                         url('${ASSET_BASE}title-screen.webp') center/cover no-repeat; }
         .card.epilogue .ch { color:#ffd582; }
         .card.epilogue h1 { text-shadow:0 0 30px #ffd58288; }
         .card.epilogue .body { color:#f3eadc; }
@@ -381,6 +397,33 @@ export class Hud {
         .card .go { margin-top:36px; color:#d6f7ff; font-size:13px; letter-spacing:5px;
                     padding:10px 26px; border:1px solid #39e6e0aa; border-radius:4px;
                     background:#0a2029aa; animation:goGlow 1.7s ease-in-out infinite; }
+        /* a phone on its side: the ending is seven lines and a button */
+        @media (max-height:480px) {
+          .start-footer { display:none; }
+          .start .keys { line-height:1.75; padding:8px 22px; }
+          .start h2 { margin-bottom:18px; }
+          .start .go { margin-top:20px; }
+          /* with a run to continue there are two buttons to fit, and a pilot
+             coming back already knows the controls */
+          .start:has(.go.resume) .keys { display:none; }
+          .card h1 { font-size:clamp(22px,5vw,34px); margin-bottom:14px; }
+          .card .body { line-height:1.65; }
+          .card .go { margin-top:18px; }
+        }
+        /* the same phone inside Safari, whose bars leave under 270px */
+        @media (max-height:320px) {
+          .start-eyebrow { display:none; }
+          .start-shell { padding:8px 72px; }
+          .start h1 { font-size:36px; }
+          .start h2 { font-size:12px; margin-bottom:10px; }
+          .start .keys { font-size:11px; line-height:1.6; padding:5px 22px; }
+          .start .go { margin-top:14px; padding:9px 30px; }
+          .start .go + .go { margin-top:30px; }
+          .card .ch { margin-bottom:4px; }
+          .card h1 { font-size:24px; margin-bottom:8px; }
+          .card .body { font-size:13px; line-height:1.5; }
+          .card .go { margin-top:10px; padding:8px 24px; }
+        }
         @keyframes goGlow {
           0%, 100% { color:#bfeef7;
                      text-shadow:0 0 8px #39e6e0aa;
@@ -422,8 +465,14 @@ export class Hud {
                     letter-spacing:1px; text-shadow:0 1px 4px #000; display:none;
                     transform:translate(-50%,-50%); }
         .pause { position:absolute; inset:0; background:radial-gradient(circle at center,#102238ed,#03060bf5 65%); display:none; flex-direction:column;
-                 align-items:center; justify-content:center; pointer-events:auto; z-index:30; }
+                 align-items:center; pointer-events:auto; z-index:30; box-sizing:border-box; padding:16px 0;
+                 overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; }
         .pause.open { display:flex; }
+        .pause > * { flex-shrink:0; }
+        /* Centred while it fits, scrolling from the top when it does not:
+           centring with justify-content pushes the overflow off the top edge,
+           where nothing can scroll to it. */
+        .pause::before, .pause::after { content:''; margin:auto; }
         .pause h1 { color:#fff; font-size:40px; letter-spacing:12px; margin:0 0 4px; text-shadow:0 0 26px #39e6e0; }
         .pause .stats { color:#9fc4e8; font-size:13px; letter-spacing:3px; margin-bottom:26px; }
         .pause .stats b { color:#7fdcff; }
@@ -433,6 +482,7 @@ export class Hud {
         .pkeys { margin-top:24px; color:#8fb4d8; font-size:11.5px; letter-spacing:1px; line-height:2;
                  text-align:center; max-width:520px; }
         .pkeys b { color:#7fdcff; }
+        .pbtn.armed { border-color:#ff6b7f; color:#ffd9df; background:#2a0d13; }
         .settings { width:min(660px,88vw); margin:12px 0 4px; padding:16px 20px;
                     border:1px solid #456d8a; border-radius:2px; background:linear-gradient(135deg,#081522ee,#07101acc); }
         .settings-title { color:#7fdcff; font-size:10px; letter-spacing:4px; margin-bottom:10px; text-align:center; }
@@ -465,7 +515,7 @@ export class Hud {
         /* three blurbs side by side at phone width wrap to four lines each and
            push the sliders off the panel; the labels alone still read */
         @media(max-width:650px){ .diff-blurb{display:none} .diff{padding:10px 4px}
-                                 .settings-grid{grid-template-columns:1fr}.settings{max-height:42vh;overflow:auto}.pkeys{display:none} }
+                                 .settings-grid{grid-template-columns:1fr} }
         .perf { position:absolute; right:14px; bottom:14px; display:none; pointer-events:none;
                 font:11px/1.55 ui-monospace,Menlo,monospace; color:#9fe8c4; white-space:pre;
                 text-shadow:0 1px 3px #000; letter-spacing:.5px; }
@@ -481,14 +531,16 @@ export class Hud {
                   font-size:30px; font-weight:800; text-shadow:0 0 10px #ff8a2f,0 2px 4px #000; opacity:0;
                   pointer-events:none; }
         @keyframes dmgpop { 0%{opacity:1;transform:translate(-50%,0) scale(1.1)} 100%{opacity:0;transform:translate(-50%,-40px) scale(.8)} }
-        /* development tool: only revealed when bindChapterDebug is called,
-           which now happens solely under ?debug */
+        /* chapter jump: revealed when bindChapterDebug is called, which is
+           always, shipped build included */
         .debug-btn { display:none; position:absolute; right:24px; top:326px; pointer-events:auto; cursor:pointer; z-index:35;
                      color:#ffd86a; background:#17150dcc; border:1px solid #ffd86a99;
                      border-radius:4px; padding:7px 10px; font-size:9px; letter-spacing:2px; }
         /* the pause menu's settings reach this far across; step aside for them */
-        .paused .debug-btn { top:18px; }
-        .paused .debug-panel { top:52px; right:24px; }
+        .paused .debug-btn, .titled .debug-btn { top:18px; }
+        .paused .debug-panel, .titled .debug-panel { top:52px; right:24px; }
+        .tc-on.paused .debug-btn, .tc-on.titled .debug-btn { top:calc(14px + var(--st)); right:calc(14px + var(--sr)); bottom:auto; }
+        .tc-on.paused .debug-panel, .tc-on.titled .debug-panel { top:calc(48px + var(--st)); right:calc(14px + var(--sr)); }
         .debug-btn:hover { background:#3a3213; box-shadow:0 0 14px #ffd86a55; }
         /* The radar occupies right:24 top:150 through 318. Both this and the
            debug button were sitting inside that box and drawing over it. They
@@ -529,7 +581,7 @@ export class Hud {
         <div class="score-combo" id="score-combo"></div>
       </div>
       <div class="dmgpop" id="dmgpop"></div>
-      <div class="obj" id="obj">OBJECTIVE · <b>Explore Neo Tokyo</b></div>
+      <div class="obj" id="obj"><span>OBJECTIVE · </span><b>Explore Neo Tokyo</b></div>
       <div class="boss" id="boss">
         <div class="boss-name" id="bossname"></div>
         <div class="boss-track">
@@ -582,7 +634,7 @@ export class Hud {
       <div class="bossdist" id="bossdist"></div>
       <div class="comms" id="comms">
         <div class="comms-row">
-          <img class="comms-avatar" id="comms-avatar" src="${ASSET_BASE}portraits/aya-command.png" alt="" />
+          <img class="comms-avatar" id="comms-avatar" src="${ASSET_BASE}portraits/aya-command.webp" alt="" />
           <div class="comms-copy"><div class="comms-who" id="comms-who"></div>
           <div class="comms-text" id="comms-text"></div></div>
         </div>
@@ -630,13 +682,13 @@ export class Hud {
             <label class="setting toggle">REDUCED MOTION <input id="set-motion" type="checkbox"/></label>
           </div>
         </div>
-        <div class="pkeys">
-          <b>ARROWS / WASD</b> move &nbsp; <b>SHIFT</b> tap dodge / hold run &nbsp; <b>SPACE</b> jump / fly<br/>
-          <b>A</b> or <b>click</b> saber &nbsp; <b>E (hold)</b> ranged &nbsp; <b>1-6</b> switch &nbsp; <b>Q</b> nova pulse<br/>
+        <div class="pkeys" id="pkeys">
+          <b>ARROWS</b> or <b>W S D</b> move &nbsp; <b>SHIFT</b> tap dodge / hold run &nbsp; <b>SPACE</b> jump / fly<br/>
+          <b>A</b> or <b>click</b> attack &nbsp; <b>E (hold)</b> ranged &nbsp; <b>1-6</b> switch &nbsp; <b>Q</b> nova pulse<br/>
           <b>L</b> or <b>middle-click</b> lock on &nbsp; <b>ESC</b> pause
         </div>
       </div>
-      <div class="hint">ARROWS / WASD move · SHIFT tap = DODGE, hold = run · SPACE rise · X descend<br/>A / click attack · E ranged · Q nova · 1-6 weapon · L lock-on</div>
+      <div class="hint">ARROWS or W S D move · SHIFT tap = DODGE, hold = run · SPACE rise · X descend<br/>A / click attack · E ranged · Q nova · 1-6 weapon · L lock-on</div>
     `;
     this.hpFill = document.getElementById('hpfill')!;
     this.bossWrap = document.getElementById('boss')!;
@@ -722,7 +774,21 @@ export class Hud {
 
   bindPause(onResume: () => void, onRestart: () => void): void {
     document.getElementById('p-resume')!.addEventListener('click', onResume);
-    document.getElementById('p-restart')!.addEventListener('click', onRestart);
+    // It sits right under RESUME and throws the run away, so it asks twice.
+    const restart = document.getElementById('p-restart')!;
+    let armed = 0;
+    const disarm = (): void => {
+      clearTimeout(armed);
+      armed = 0;
+      restart.classList.remove('armed');
+      restart.textContent = 'RESTART RUN';
+    };
+    restart.addEventListener('click', () => {
+      if (armed) { disarm(); onRestart(); return; }
+      restart.classList.add('armed');
+      restart.textContent = 'LOSE THIS RUN? PRESS AGAIN';
+      armed = window.setTimeout(disarm, 3500);
+    });
   }
 
   bindSettings(settings: GameSettings, onChange: (settings: GameSettings) => void): void {
@@ -867,13 +933,52 @@ export class Hud {
     return this.commsQueue.length > 0;
   }
 
-  /** Drop anything still queued (used when a run restarts). */
   /** Force any open card shut (used when a run restarts). */
   closeCard(): void {
-    document.getElementById('card')!.classList.remove('show');
-    this.cardOpen = false;
+    this.dropCard?.();
   }
 
+  private dropCard: (() => void) | null = null;
+  /** Milliseconds a card ignores input for after it opens. */
+  cardGrace = 450;
+
+  /**
+   * Put the card up until it is dismissed. Cards open in the middle of a
+   * fight, when Space is also the key that flies and a thumb is already
+   * tapping the attack button, so a press has to be a new one, made after
+   * there was something to see.
+   */
+  private holdCard(keys: string[], ...classes: string[]): Promise<void> {
+    this.dropCard?.();
+    const card = document.getElementById('card')!;
+    card.classList.add('show', ...classes);
+    this.cardOpen = true;
+    const opened = performance.now();
+    return new Promise((resolve) => {
+      const drop = () => {
+        card.removeEventListener('click', done);
+        window.removeEventListener('keydown', onKey, true);
+        card.classList.remove('show', 'over', 'epilogue');
+        this.cardOpen = false;
+        this.dropCard = null;
+      };
+      const done = () => {
+        if (performance.now() - opened < this.cardGrace) return;
+        drop();
+        resolve();
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (!keys.includes(e.code)) return;
+        e.preventDefault();
+        if (!e.repeat) done();
+      };
+      card.addEventListener('click', done);
+      window.addEventListener('keydown', onKey, true);
+      this.dropCard = drop;
+    });
+  }
+
+  /** Drop anything still queued (used when a run restarts). */
   clearComms(): void {
     this.commsQueue.length = 0;
     this.typed = 0;
@@ -904,7 +1009,7 @@ export class Hud {
       // a missing portrait should collapse the slot, not show a broken image
       avatar.onerror = () => { avatar.style.display = 'none'; };
       avatar.style.display = '';
-      avatar.src = `${ASSET_BASE}portraits/${portrait}.png`;
+      avatar.src = `${ASSET_BASE}portraits/${portrait}.webp`;
       avatar.alt = line.who;
       document.getElementById('comms-who')!.textContent = line.who;
       document.getElementById('comms-text')!.textContent = '';
@@ -960,39 +1065,17 @@ export class Hud {
    * asks for a deliberate press rather than any key.
    */
   showGameOver(heading: string, title: string, body: string): Promise<void> {
-    const card = document.getElementById('card')!;
-    card.classList.remove('epilogue');
     document.getElementById('card-ch')!.textContent = heading;
     document.getElementById('card-title')!.textContent = title;
     document.getElementById('card-body')!.innerHTML =
       body + '<br/><br/><span style="color:#ff9bb0">CAMPAIGN OVER</span>';
     document.querySelector('.card .go')!.textContent =
       this.isTouch ? 'TAP TO RESTART FROM CHAPTER 1' : 'PRESS SPACE TO RESTART FROM CHAPTER 1';
-    card.classList.add('show', 'over');
-    this.cardOpen = true;
-
-    return new Promise((resolve) => {
-      const done = () => {
-        card.removeEventListener('click', done);
-        window.removeEventListener('keydown', onKey, true);
-        card.classList.remove('show', 'over');
-        this.cardOpen = false;
-        resolve();
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.code !== 'Space' && e.code !== 'Enter') return;
-        e.preventDefault();
-        done();
-      };
-      card.addEventListener('click', done);
-      window.addEventListener('keydown', onKey, true);
-    });
+    return this.holdCard(['Space', 'Enter'], 'over');
   }
 
   /** Full-screen story card. Resolves once the player clicks through. */
   showCard(chapter: string, title: string, body: string): Promise<void> {
-    const card = document.getElementById('card')!;
-    card.classList.toggle('epilogue', chapter.toUpperCase().includes('EPILOGUE'));
     document.getElementById('card-ch')!.textContent = chapter;
     document.getElementById('card-title')!.textContent = title;
     document.getElementById('card-body')!.innerHTML = body;
@@ -1000,25 +1083,8 @@ export class Hud {
     // way off a card mid-game; tapping is what mobile has.
     document.querySelector('.card .go')!.textContent =
       this.isTouch ? 'TAP TO CONTINUE' : 'PRESS SPACE TO CONTINUE';
-    card.classList.add('show');
-    this.cardOpen = true;
-
-    return new Promise((resolve) => {
-      const done = () => {
-        card.removeEventListener('click', done);
-        window.removeEventListener('keydown', onKey, true);
-        card.classList.remove('show', 'epilogue');
-        this.cardOpen = false;
-        resolve();
-      };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'Escape') return;
-        e.preventDefault();
-        done();
-      };
-      card.addEventListener('click', done);
-      window.addEventListener('keydown', onKey, true);
-    });
+    const epilogue = chapter.toUpperCase().includes('EPILOGUE');
+    return this.holdCard(['Space', 'Enter', 'Escape'], ...(epilogue ? ['epilogue'] : []));
   }
 
   // ------------------------------------------------------------------ radar
@@ -1114,7 +1180,7 @@ export class Hud {
 
   /** The always-visible goal line under the boss bar. */
   setObjective(text: string): void {
-    document.getElementById('obj')!.innerHTML = 'OBJECTIVE · <b>' + text + '</b>';
+    document.getElementById('obj')!.innerHTML = '<span>OBJECTIVE · </span><b>' + text + '</b>';
   }
 
   /**
@@ -1219,14 +1285,19 @@ export class Hud {
       const skip = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.skipLine(); };
       box.addEventListener('touchstart', skip, { passive: false });
       box.addEventListener('click', skip);
+      document.getElementById('pkeys')!.innerHTML =
+        `<b>LEFT SIDE</b> drag to move &nbsp; <b>RIGHT SIDE</b> drag to look<br/>
+         <b>BOOST</b> tap to dodge, hold to run &nbsp; <b>JUMP</b> hold to fly<br/>
+         Swipe <b>up</b> on the attack button to change weapon`;
     }
+    this.root.classList.add('titled');
     const el = document.createElement('div');
     el.className = 'start';
     const keys = isTouch
-      ? `<b>D-PAD / LEFT SIDE</b> move &nbsp; <b>RIGHT SIDE</b> drag to look around<br/>
-         <b>SABER / RIFLE</b> attack &nbsp; <b>JUMP (hold)</b> fly with rocket boots<br/>`
-      : `<b>ARROW KEYS / WASD</b> move &nbsp; <b>SHIFT</b> boost &nbsp; <b>SPACE</b> jump<br/>
-         <b>A / LEFT CLICK</b> attack &nbsp; <b>E (hold)</b> charge the rifle<br/>`;
+      ? `<b>LEFT SIDE</b> drag to move &nbsp; <b>RIGHT SIDE</b> drag to look<br/>
+         <b>SABER</b> hold to attack &nbsp; <b>JUMP</b> hold to fly<br/>`
+      : `<b>ARROWS</b> or <b>W S D</b> move &nbsp; <b>MOUSE</b> look &nbsp; <b>SHIFT</b> dodge<br/>
+         <b>A</b> or <b>CLICK</b> attack &nbsp; <b>E (hold)</b> charge the rifle &nbsp; <b>SPACE (hold)</b> fly<br/>`;
     el.innerHTML = `
       <div class="start-shell">
         <div class="start-eyebrow">N.T.D.F. PRIORITY DEPLOYMENT</div>
@@ -1275,6 +1346,7 @@ export class Hud {
 
   dismissStart(): void {
     this.titleOpen = false;
+    this.root.classList.remove('titled');
     this.root.querySelector('.start')?.remove();
   }
 
@@ -1286,6 +1358,7 @@ export class Hud {
     const critical = frac > 0 && frac <= 0.25;
     document.getElementById('critical-state')!.classList.toggle('on', critical);
     document.getElementById('critical-label')!.classList.toggle('on', critical);
+    this.root.classList.toggle('critical', critical);
   }
 
   setTargetLock(

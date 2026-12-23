@@ -22,6 +22,8 @@ export interface TutorialStep {
   id: string;
   /** Shown on the objective line for the whole step. */
   objective: string;
+  /** The same, naming the on-screen buttons of a phone. */
+  objectiveTouch: string;
   /** Fired over comms when the step begins. */
   say: Line[];
   /** Toast headline and subtitle when the step is cleared. */
@@ -45,6 +47,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'strike',
     objective: 'Cut the marked block — hold A or click',
+    objectiveTouch: 'Cut the marked block — hold SABER',
     say: [
       { who: KUROSAWA, text: 'Frame is live. That block ahead is condemned and empty — put the saber through it.' },
     ],
@@ -54,7 +57,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'fly',
-    objective: 'Get airborne — hold jump to climb',
+    objective: 'Get airborne — hold SPACE to climb',
+    objectiveTouch: 'Get airborne — hold JUMP to climb',
     say: [
       { who: AYA, text: 'Now get off the ground. Hold the jump — hold it, do not tap — and stay up. The things coming through the bay do not stay down here.' },
     ],

@@ -27,23 +27,29 @@ interface Npc {
   life?: number; // workers despawn when the job is done
 }
 
+// One set of shapes for everyone. People come and go constantly, and giving
+// each their own left thousands of forgotten boxes on the graphics card.
+const box = (w: number, h: number, d: number): THREE.BoxGeometry => new THREE.BoxGeometry(w, h, d);
+const BODY = box(0.34, 0.36, 0.2), LEGS = box(0.3, 0.32, 0.18), HEAD = box(0.22, 0.22, 0.22);
+const HAIR = box(0.24, 0.08, 0.24), ARM = box(0.09, 0.34, 0.09).translate(0, -0.14, 0);
+const DOG_BODY = box(0.18, 0.16, 0.4), DOG_HEAD = box(0.16, 0.16, 0.16), DOG_TAIL = box(0.05, 0.05, 0.16);
+
 export function makePerson(seed: number, worker = false): { group: THREE.Group; armL: THREE.Mesh; armR: THREE.Mesh } {
   const g = new THREE.Group();
   const shirt = worker ? 0xf28c3a : SHIRT[Math.floor(hash2(seed, 1) * SHIRT.length)];
   const skin = SKIN[Math.floor(hash2(seed, 2) * SKIN.length)];
   const pants = hash2(seed, 3) < 0.5 ? 0x2e3440 : 0x6b5d4f;
   const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.2), mat(shirt));
+  const body = new THREE.Mesh(BODY, mat(shirt));
   body.position.y = 0.5;
-  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.18), mat(pants));
+  const legs = new THREE.Mesh(LEGS, mat(pants));
   legs.position.y = 0.16;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), mat(skin));
+  const head = new THREE.Mesh(HEAD, mat(skin));
   head.position.y = 0.8;
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), mat(worker ? 0xf8dc4a : 0x2a2a2e));
+  const hair = new THREE.Mesh(HAIR, mat(worker ? 0xf8dc4a : 0x2a2a2e));
   hair.position.y = 0.93; // workers get a yellow hard hat
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.34, 0.09), mat(shirt));
+  const armL = new THREE.Mesh(ARM, mat(shirt));
   armL.position.set(-0.23, 0.62, 0);
-  armL.geometry.translate(0, -0.14, 0);
   const armR = armL.clone();
   armR.position.x = 0.23;
   g.add(body, legs, head, hair, armL, armR);
@@ -54,11 +60,11 @@ function makeDog(seed: number): THREE.Group {
   const g = new THREE.Group();
   const c = hash2(seed, 9) < 0.5 ? 0xc9a06a : 0x8a8d92;
   const mat = new THREE.MeshLambertMaterial({ color: c });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.4), mat);
+  const body = new THREE.Mesh(DOG_BODY, mat);
   body.position.y = 0.2;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), mat);
+  const head = new THREE.Mesh(DOG_HEAD, mat);
   head.position.set(0, 0.32, 0.26);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.16), mat);
+  const tail = new THREE.Mesh(DOG_TAIL, mat);
   tail.position.set(0, 0.3, -0.26);
   tail.rotation.x = -0.6;
   g.add(body, head, tail);

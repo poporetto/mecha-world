@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { batchArmor, shell } from '../render/armor';
+import { releaseModel } from '../render/release';
 import { hash2 } from '../core/noise';
 import { World } from '../core/world';
 import { roadInfo } from '../core/worldgen';
@@ -81,6 +82,7 @@ export class CarManager {
       const c = this.cars[i];
       if (c.pos.distanceTo(playerPos) > DESPAWN_R) {
         this.group.remove(c.group);
+        releaseModel(c.group);
         this.cars.splice(i, 1);
         continue;
       }

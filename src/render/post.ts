@@ -59,6 +59,27 @@ const FinishShader = {
   `,
 };
 
+/**
+ * Bloom at one working size whatever the frame is drawn at. Its blur is a
+ * fixed number of texels, so at the frame's own size a glow would swell and
+ * shrink every time the resolution changed.
+ */
+class SteadyBloomPass extends UnrealBloomPass {
+  setSize(w: number, h: number): void {
+    super.setSize(Math.round((w / Math.max(1, h)) * BLOOM_HEIGHT), BLOOM_HEIGHT);
+  }
+}
+const BLOOM_HEIGHT = 1080;
+
+/**
+ * Most device pixels per CSS pixel worth drawing. High is multisampled, which
+ * already handles voxel edges, so past 1.5x more pixels buy little and cost
+ * the most.
+ */
+export function pixelRatioFor(q: GraphicsQuality): number {
+  return Math.min(window.devicePixelRatio || 1, q === 'high' ? 1.5 : 2);
+}
+
 export class PostFX {
   private composer: EffectComposer | null = null;
   private quality: GraphicsQuality = 'low';
@@ -124,12 +145,14 @@ export class PostFX {
     composer.renderTarget1.dispose();
     composer.renderTarget1 = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
     composer.writeBuffer = composer.renderTarget1;
-    // and cap the post resolution: MSAA already handles the edges, so past
-    // 1.5x the extra pixels buy little and cost the most
-    composer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1.5));
-    composer.addPass(new RenderPass(this.scene, this.camera));
+    // Handed a target, the composer takes that target's DEVICE pixels for its
+    // CSS size and multiplies by the pixel ratio again, so a Retina screen
+    // drew four times the pixels it should until the window was resized.
     const css = this.renderer.getSize(new THREE.Vector2());
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(css.x, css.y), 0.5, 0.38, 1.0);
+    composer.setPixelRatio(this.renderer.getPixelRatio());
+    composer.setSize(css.x, css.y);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new SteadyBloomPass(new THREE.Vector2(css.x, css.y), 0.5, 0.38, 1.0);
     composer.addPass(this.bloom);
     this.finish = new ShaderPass(FinishShader);
     composer.addPass(this.finish);
@@ -137,9 +160,11 @@ export class PostFX {
     this.composer = composer;
   }
 
-  /** CSS pixels — the composer applies the renderer's pixel ratio itself. */
+  /** CSS pixels, at whatever pixel ratio the renderer is now set to. */
   setSize(w: number, h: number): void {
-    this.composer?.setSize(w, h);
+    if (!this.composer) return;
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
   }
 
   /** A heavy hit: shudder the lens. Strength 0..1, takes the larger. */

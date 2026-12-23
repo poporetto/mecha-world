@@ -6,7 +6,9 @@ import { World } from './core/world';
 import { corruptionAt, RIFT_SITE } from './core/worldgen';
 import { Revenant } from './entities/revenant';
 import { ChunkManager } from './render/chunkManager';
-import { PostFX } from './render/post';
+import { Pace } from './render/pace';
+import { releaseModel } from './render/release';
+import { pixelRatioFor, PostFX } from './render/post';
 import { installHdrMaterials, RIM_COLOR, rimLight } from './render/hdr';
 import { castShadows, SunShadow } from './render/sunShadow';
 import { DASH_DURATION, Player } from './entities/player';
@@ -308,9 +310,8 @@ export class Game {
     // before any material exists: every program compiles with the HDR hooks
     installHdrMaterials();
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(pixelRatioFor(this.settings.graphics));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    // cap DPR: phones report 3+ which tanks the frame rate on a full-screen voxel scene
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.body.appendChild(this.renderer.domElement);
 
     // far plane reaches past the fog so the Mount Fuji backdrop stays visible
@@ -397,6 +398,7 @@ export class Game {
         onNova: () => this.novaPulse(),
         onCycleWeapon: () => this.cycleWeapon(),
         onDash: () => this.dash(),
+        onPause: () => this.pauseIfPlaying(),
         onLook: (dx, dy) => {
           this.camYaw -= dx * 0.006 * this.settings.sensitivity;
           this.camPitch = Math.max(-0.5, Math.min(1.2, this.camPitch + dy * 0.005 * this.settings.sensitivity));
@@ -406,8 +408,7 @@ export class Game {
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-      this.post.setSize(window.innerWidth, window.innerHeight);
+      this.applyResolution();
     });
 
     (window as any).__game = this; // debug handle
@@ -415,9 +416,11 @@ export class Game {
     this.hud.bindDash(() => this.dash());
     this.hud.bindPause(() => this.setPaused(false), () => this.restart());
     this.hud.bindSettings(this.settings, (settings) => {
+      const requality = settings.graphics !== this.settings.graphics;
       this.settings = settings;
       this.post?.setQuality(settings.graphics);
       this.sunShadow?.setEnabled(settings.graphics === 'high');
+      if (requality) { this.pace.reset(); this.applyResolution(); }
       sfx.setVolumes(settings.music, settings.effects);
       try { localStorage.setItem('mecha-city.settings.v1', JSON.stringify(settings)); } catch { /* optional */ }
     });
@@ -461,6 +464,34 @@ export class Game {
     }, this.touch !== null, this.resumeOffer());
 
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  // -------------------------------------------------------------- resolution
+
+  private pace = new Pace();
+  private paceAt = 0;
+  private toldSlow = false;
+
+  /** Size the frame for the window, the quality setting and the machine. */
+  private applyResolution(): void {
+    const ratio = pixelRatioFor(this.settings.graphics) * this.pace.scale;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.post.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  /** Watch the real frame rate, and give up resolution before speed. */
+  private keepPace(): void {
+    const now = performance.now();
+    const ms = now - this.paceAt;
+    this.paceAt = now;
+    // menus and story cards are not the game; judge only what is being played
+    if (!this.started || this.paused || this.hud.cardOpen) return;
+    if (this.pace.frame(ms)) this.applyResolution();
+    if (this.pace.exhausted && !this.toldSlow && !this.monster && this.settings.graphics === 'high') {
+      this.toldSlow = true;
+      this.hud.toast('RUNNING SLOW', 'Pause and choose GRAPHICS · LOW for a smoother fight', 5);
+    }
   }
 
   // ------------------------------------------------------------- checkpoints
@@ -525,11 +556,11 @@ export class Game {
    */
   private resumeFrom(d: SaveData): void {
     this.hud.dismissStart();
+    this.taught = true; // or a ward lost later in this run brings the lesson back
     this.restart();
     this.started = true;
     this.bossIndex = d.chapter;
     this.latestFinishedChapter = d.chapter - 1;
-    this.endTutorial(); // a resumed pilot is never taught
     this.wave = d.chapter;
     this.score = d.score;
     this.deaths = d.deaths;
@@ -607,8 +638,7 @@ export class Game {
       // A: main attack — fires the selected weapon (hold to charge the rifle)
       if (e.code === 'KeyA' && !e.repeat) this.attackDown();
       if (e.code === 'KeyF' && !e.repeat) this.crimsonFinisher();
-      // number keys pick a weapon directly
-      // number keys 1..7 pick a weapon directly (locked ones are ignored)
+      // number keys pick a weapon directly (locked ones are ignored)
       if (e.code.startsWith('Digit')) {
         const n = Number(e.code.slice(5)) - 1;
         if (n >= 0 && n < WEAPONS.length) this.selectWeapon(WEAPONS[n].id);
@@ -1818,8 +1848,10 @@ export class Game {
     const grade = chapterDeaths === 0 && integrity >= 75 && cityDamage < 180 ? 'S'
       : chapterDeaths === 0 && integrity >= 45 && cityDamage < 350 ? 'A'
       : chapterDeaths <= 1 ? 'B' : 'C';
-    setTimeout(() => {
-      if (this.hud.cardOpen) return;
+    // On the game's clock, like the endings below: a browser timer kept going
+    // under an open card, so an ending could arrive beneath the rank the
+    // player was still reading and be closed by the tap meant for that.
+    this.later(1, () => {
       void this.hud.showCard(
         `CHAPTER ${ch.no} COMPLETE`, `COMBAT RANK · ${grade}`,
         `Score earned: <b>${earned.toLocaleString()}</b><br/>` +
@@ -1827,7 +1859,7 @@ export class Game {
         `City blocks damaged: <b>${cityDamage}</b><br/>` +
         `Redeployments: <b>${chapterDeaths}</b>`
       );
-    }, 1000);
+    });
     this.hud.say(ch.debrief);
     // The lull after a kill is the natural place for them to talk, so drip a
     // backstory scene here too rather than relying on the player idling.
@@ -1844,7 +1876,7 @@ export class Game {
     // is still there — which is what sends them out to it.
     if (done === ACT2_START - 1) {
       this.hud.setObjective('The rift is sealed — hold the line');
-      setTimeout(() => {
+      this.later(7, () => {
         void this.hud.showCard(
           'EPILOGUE',
           'NEO TOKYO STANDS',
@@ -1853,13 +1885,13 @@ export class Game {
           'and the fractures are spreading.<br/><br/>' +
           '<b>Sealing it from this side has stopped working.</b>'
         ).then(() => this.hud.say(EPILOGUE));
-      }, 7000);
+      });
     }
     // End of Act II. This time it is actually over.
     if (done === CHAPTERS.length - 1 && !this.campaignOver) {
       this.campaignOver = true;
       this.hud.setObjective('The seam is gone — nothing left to hold');
-      setTimeout(() => {
+      this.later(9, () => {
         void this.hud.showCard(
           'EPILOGUE',
           'THE SHELTERS ARE CLEAR',
@@ -1868,7 +1900,7 @@ export class Game {
           'and she asked about the shelters first.<br/><br/>' +
           '<b>Endless deployment begins now.</b>'
         ).then(() => this.hud.say(RIFT_EPILOGUE));
-      }, 9000);
+      });
     }
   }
 
@@ -2066,6 +2098,7 @@ export class Game {
     const ayaHinataIdx = this.ayaHinataIdx;
     const kotetsuCursor = new Map(this.kotetsuCursor);
 
+    this.taught = true;
     this.restart();
     this.latestFinishedChapter = finished;
     this.bossIndex = chapter;
@@ -2173,14 +2206,19 @@ export class Game {
     }
   }
 
+  private removeMonster(): void {
+    if (!this.monster) return;
+    for (const root of this.monster.roots()) {
+      this.scene.remove(root);
+      releaseModel(root);
+    }
+    this.monster = null;
+  }
+
   /** Reset the run in place — no page reload, world and progress cleared. */
   private restart(): void {
     // clear entities
-    if (this.monster) {
-      this.scene.remove(this.monster.group);
-      if (this.monster instanceof VoltSerpent) this.monster.removeSegmentsFrom(this.scene);
-      this.monster = null;
-    }
+    this.removeMonster();
     this.hud.hideBoss();
     for (const p of this.projectiles) {
       this.scene.remove(p.mesh);
@@ -2189,6 +2227,9 @@ export class Game {
     }
     this.projectiles.length = 0;
     this.due.length = 0;
+    // The redeployment card hands the controls back, and it may be among what
+    // was just dropped: a shelter can fall in the instant after the frame does.
+    this.started = true;
     for (const f of this.falling) { this.scene.remove(f.mesh); f.mesh.geometry.dispose(); }
     this.falling.length = 0;
     for (const p of this.pickups) {
@@ -2646,7 +2687,7 @@ export class Game {
     const step = t.step;
     if (step && step.id !== this.tutPainted) {
       this.tutPainted = step.id;
-      this.hud.setObjective(step.objective);
+      this.hud.setObjective(this.touch ? step.objectiveTouch : step.objective);
       this.clearTutorialMarker();
       if (step.id === 'strike') this.markCondemnedBuilding();
     }
@@ -2858,9 +2899,7 @@ export class Game {
         }
       }
       if (this.monster.dead) {
-        this.scene.remove(this.monster.group);
-        if (this.monster instanceof VoltSerpent) this.monster.removeSegmentsFrom(this.scene);
-        this.monster = null;
+        this.removeMonster();
         // A fixed 25s of nothing was the worst stretch in the game. The lull
         // is now short, and it only holds while the debrief is still talking
         // — see the hold below — so the pause is exactly as long as it needs
@@ -2996,15 +3035,6 @@ export class Game {
     this.scene.add(this.monster.group);
     this.hud.showBoss(this.monster.name);
     this.hud.setObjective('Destroy ' + this.monster.name);
-    // teach the weak point once, after the boss intro toast has had its time
-    if (!this.taughtWeakPoint) {
-      this.taughtWeakPoint = true;
-      setTimeout(() => {
-        if (this.monster && !this.monster.dying) {
-          this.hud.toast('WEAK POINT: DORSAL CORE', 'Strike high on its back for 2.1x damage', 4);
-        }
-      }, 5200);
-    }
     sfx.setMusicMode(this.monster instanceof Revenant ? 'revenant' : 'boss');
     sfx.bossStinger(this.monster instanceof Revenant);
   }
@@ -3033,6 +3063,16 @@ export class Game {
   }
 
   private beginBossIntro(name: string, subtitle: string): void {
+    // Taught once, after the name has cleared the screen. It ran on a browser
+    // timer from the landing, so anyone who read the chapter card for five
+    // seconds had it play out unseen behind the card, and never got it again.
+    if (!this.taughtWeakPoint) {
+      this.later(4.5, () => {
+        if (!this.monster || this.monster.dying || this.taughtWeakPoint) return;
+        this.taughtWeakPoint = true;
+        this.hud.toast('WEAK POINT: DORSAL CORE', 'Strike high on its back for 2.1x damage', 4);
+      });
+    }
     this.bossIntroT = this.bossIntroDuration;
     this.introShot = undefined; // planned on the first frame of the intro
     this.hud.showBossIntro(name, subtitle);
@@ -3069,7 +3109,10 @@ export class Game {
     this.hud.unlockWeapon(w);
     this.touch?.unlockWeapon(w);
     this.selectWeapon(w);
-    this.hud.toast(title, sub, 5);
+    // the key is its place in the list; written out by hand, these were all
+    // one too high, and the last one named a key that does nothing
+    const how = this.touch ? 'Swipe up on attack to switch' : `Press ${WEAPONS.findIndex((x) => x.id === w) + 1}`;
+    this.hud.toast(title, `${how} · ${sub}`, 5);
   }
 
   private grantReward(reward: Reward): void {
@@ -3085,7 +3128,7 @@ export class Game {
         this.touch?.unlock('beam');
         this.hud.unlock('beam', '<b>E (hold)</b> PLASMA BEAM');
         this.hud.setRangedSlot('PLASMA BEAM');
-        this.hud.toast('BEAM UNLOCKED', 'Hold E to fire the plasma beam', 5);
+        this.hud.toast('BEAM UNLOCKED', `Hold ${this.touch ? 'BEAM' : 'E'} to fire the plasma beam`, 5);
         break;
       case 'thrust':
         this.player.abilities.thrust = true;
@@ -3094,13 +3137,13 @@ export class Game {
         this.hud.unlock('boots', '<b>SPACE</b> OVERDRIVE THRUSTERS');
         this.hud.unlockDash();
         this.touch?.unlockDash();
-        this.hud.toast('OVERDRIVE ONLINE', 'SHIFT dodges further and recovers faster · boost runs hotter', 5);
+        this.hud.toast('OVERDRIVE ONLINE', `${this.touch ? 'DODGE' : 'SHIFT'} carries further and recovers faster · boost runs hotter`, 5);
         break;
       case 'nova':
         this.player.abilities.nova = true;
         this.touch?.unlock('nova');
         this.hud.unlock('nova', this.novaLabel());
-        this.hud.toast('NOVA PULSE UNLOCKED', 'Press Q for a devastating shockwave', 5);
+        this.hud.toast('NOVA PULSE UNLOCKED', `${this.touch ? 'Tap NOVA' : 'Press Q'} for a devastating shockwave`, 5);
         break;
       case 'shield':
         // Passive: it costs no button and needs no chip cluttering the HUD.
@@ -3126,16 +3169,16 @@ export class Game {
         this.hud.toast('NOVA PULSE OVERCHARGED', 'The pulse now ruptures the ground it lands on', 5);
         break;
       case 'railgun':
-        this.grantWeapon('railgun', 'RAILGUN ACQUIRED', 'Weapon 4 · a piercing lance that bores through city blocks');
+        this.grantWeapon('railgun', 'RAILGUN ACQUIRED', 'a piercing lance that bores through city blocks');
         break;
       case 'vulcan':
-        this.grantWeapon('vulcan', 'HEAD VULCANS ONLINE', 'Weapon 5 · hold ATTACK for rapid-fire chatter');
+        this.grantWeapon('vulcan', 'HEAD VULCANS ONLINE', 'hold attack for rapid fire');
         break;
       case 'flamer':
-        this.grantWeapon('flamer', 'FLAMETHROWER SALVAGED', 'Weapon 6 · hold ATTACK to set the city ablaze');
+        this.grantWeapon('flamer', 'FLAMETHROWER SALVAGED', 'hold attack to set things ablaze');
         break;
       case 'aqua':
-        this.grantWeapon('aqua', 'AQUA BLASTER SALVAGED', 'Weapon 7 · hold ATTACK to flood streets and douse fires');
+        this.grantWeapon('aqua', 'AQUA BLASTER SALVAGED', 'hold attack to flood streets and douse fires');
         break;
       default:
         this.player.heal(100);
@@ -3218,7 +3261,8 @@ export class Game {
       this.shake = 1.2;
       this.explosions.boom(this.player.pos.clone().setY(this.player.pos.y + 5), 12);
       this.hud.say([{ who: 'AYA · COMMAND', text: 'Terra-Armor signal lost! Recovery team, lock onto Kuroki’s beacon. Emergency frame inbound.' }]);
-      setTimeout(() => {
+      // a quarter-second of game time is most of a second in this slow motion
+      this.later(0.25, () => {
         void this.hud.showCard(
           'TERRA-ARMOR DESTROYED',
           'EMERGENCY REDEPLOYMENT',
@@ -3233,7 +3277,7 @@ export class Game {
           this.hud.toast('REDEPLOYED', 'Emergency invulnerability active', 2.5);
           if (!this.touch) this.lockPointer();
         });
-      }, 700);
+      });
     }
   }
 
@@ -3241,6 +3285,7 @@ export class Game {
 
   private frame(): void {
     const frameStart = this.hud.perfOn ? performance.now() : 0;
+    this.keepPace();
     const rawDt = Math.min(0.05, this.clock.getDelta());
     // A full-screen story card takes the controls away, but the world used to
     // keep running underneath it — so a kaiju standing on you during a chapter

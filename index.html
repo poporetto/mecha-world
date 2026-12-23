@@ -4,15 +4,40 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>MECHA CITY — Neo Tokyo</title>
+  <meta name="description" content="Pilot the last Terra-Armor through a fully destructible voxel Neo Tokyo and hunt the kaiju tearing it down. Free in the browser." />
+  <meta name="theme-color" content="#0b0e1a" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="MECHA CITY — Neo Tokyo" />
+  <meta property="og:description" content="Pilot the last Terra-Armor through a fully destructible voxel Neo Tokyo and hunt the kaiju tearing it down." />
+  <meta property="og:url" content="https://poporetto.github.io/mecha-world/" />
+  <meta property="og:image" content="https://poporetto.github.io/mecha-world/social.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <link rel="preload" href="./title-screen.webp" as="image" />
   <style>
     html, body { margin: 0; padding: 0; overflow: hidden; background: #0b0e1a; height: 100%;
                  touch-action: none; overscroll-behavior: none; }
     canvas { display: block; }
     #hud { position: fixed; inset: 0; pointer-events: none; font-family: 'Avenir Next', 'Segoe UI', system-ui, sans-serif; }
+    /* Up before the game's code has arrived, and gone when the title is. */
+    #boot { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; gap: 14px; padding: 0 24px; text-align: center; color: #b6cde0;
+            background: #0b0e1a; font: 13px/1.7 'Avenir Next', 'Segoe UI', system-ui, sans-serif; letter-spacing: 1px; }
+    #boot b { color: #fff; font-size: 26px; letter-spacing: 8px; font-weight: 700; text-shadow: 0 0 26px #39e6e0; }
+    #boot span { max-width: 460px; }
+    #boot i { width: 160px; height: 2px; background: linear-gradient(90deg, transparent, #39e6e0, transparent);
+              background-size: 50% 100%; background-repeat: no-repeat; animation: boot 1.1s linear infinite; }
+    #boot.failed i { display: none; }
+    @keyframes boot { from { background-position: -100% 0; } to { background-position: 200% 0; } }
   </style>
 </head>
 <body>
   <div id="hud"></div>
+  <div id="boot"><b>MECHA CITY</b><i></i><span id="boot-msg">Building Neo Tokyo…</span></div>
+  <noscript><style>#boot i, #boot-msg { display: none; }</style>MECHA CITY needs JavaScript to run.</noscript>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
